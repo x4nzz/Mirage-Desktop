@@ -10,6 +10,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { Palette } from "./components/Palette";
 import { ContextMenu } from "./components/ContextMenu";
+import { DropZone } from "./components/DropZone";
 import { DjOrb } from "./components/DjOrb";
 import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
@@ -154,6 +155,7 @@ export function App(): JSX.Element {
       <NowPlaying />
       <Palette />
       <ContextMenu />
+      <DropZone />
       <DjOrb />
 
       {s.error && (

@@ -79,6 +79,7 @@ declare global {
       localState(): Promise<LocalLibraryState>;
       clearLocalLibrary(): Promise<LocalLibraryState>;
       revealLocal(track: Track): Promise<boolean>;
+      importLocalFiles(files: File[]): Promise<LocalLibraryState>;
       engineInfo(): Promise<EngineInfo>;
       minimize(): void;
       maximize(): void;

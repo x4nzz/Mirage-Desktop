@@ -1231,6 +1231,37 @@ class MirageEngine {
     void this.refreshSources();
   }
 
+  /**
+   * Index files or folders dropped on the window.
+   *
+   * The library is re-read from the main process afterwards rather than
+   * patched locally: the drop merges into whatever was already indexed, and
+   * guessing at the merged list in the renderer is how the two drift apart.
+   */
+  async importDropped(files: File[]): Promise<void> {
+    if (!files.length) return;
+    this.set({ local: { ...this.state.local, scanning: true } });
+    try {
+      const local = await window.mirage.importLocalFiles(files);
+      this.set({ local, source: "local", query: "" });
+      void this.refreshSources();
+      void this.refreshLocalTracks();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.set({ local: { ...this.state.local, scanning: false }, error: message });
+    }
+  }
+
+  /** Pull the indexed local tracks into `results` so a drop is immediately playable. */
+  private async refreshLocalTracks(): Promise<void> {
+    try {
+      const tracks = await window.mirage.search("", 500, "local");
+      if (tracks.length) this.set({ results: tracks, view: "search" });
+    } catch {
+      // an empty query on a provider that needs one simply yields nothing
+    }
+  }
+
   /* ----------------------------------------------------------
      lyrics
      ---------------------------------------------------------- */

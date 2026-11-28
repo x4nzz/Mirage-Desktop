@@ -12,7 +12,13 @@ import { resolveArtist, resolveArtwork, resolveArtworkBatch, type ArtSize } from
 import { lyrics } from "./lyrics";
 import { rpc } from "./rpc";
 import { clearSecret, getSecret, secretState, setSecret } from "./secrets";
-import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
+import {
+  clearLibrary,
+  importPaths,
+  pathFor,
+  scanFolder,
+  state as localState,
+} from "./sources/local";
 import { playlists, playlistTracks, savedTracks } from "./sources/spotify";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
@@ -342,6 +348,12 @@ ipcMain.handle("local:pick", async () => {
 
 ipcMain.handle("local:state", () => localState());
 ipcMain.handle("local:clear", () => clearLibrary());
+
+/* A drop arrives as paths, never as bytes: the renderer asks the preload to
+   translate File objects through webUtils, then hands the list here. */
+ipcMain.handle("local:import", async (_event, input: unknown) =>
+  importPaths(Array.isArray(input) ? input.filter((p): p is string => typeof p === "string") : [])
+);
 
 ipcMain.handle("engine:info", async () => {
   await ensureBinary().catch(() => "");

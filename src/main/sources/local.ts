@@ -301,6 +301,101 @@ export async function scanFolder(folder: string): Promise<LocalLibraryState> {
   return state();
 }
 
+/**
+ * Index exactly what was dropped on the window.
+ *
+ * A drop is not a folder scan: the user picked specific files or folders, and
+ * the rest of their library must not be re-read or removed. Each path is
+ * expanded (a directory through `walk`, a file by extension), tagged through
+ * the same cache the folder scan uses, and merged into the existing index by
+ * track id - so dropping the same album twice is a no-op, not a duplicate.
+ */
+export async function importPaths(input: string[]): Promise<LocalLibraryState> {
+  await load();
+  if (scanning) return state();
+  if (!Array.isArray(input) || !input.length) return state();
+
+  scanning = true;
+  try {
+    const files: string[] = [];
+    for (const path of input.slice(0, 64)) {
+      try {
+        const info = await stat(path);
+        if (info.isDirectory()) files.push(...(await walk(path)));
+        else if (AUDIO.has(extname(path).toLowerCase())) files.push(path);
+      } catch {
+        // a path that vanished between the drop and the read is skipped
+      }
+    }
+    if (!files.length) return state();
+
+    const cache = await loadTagCache();
+    const missing: string[] = [];
+    for (const file of files) {
+      try {
+        const info = await stat(file);
+        const hit = cache[file];
+        if (!hit || hit.size !== info.size || hit.mtime !== info.mtimeMs) missing.push(file);
+      } catch {
+        // same rule as the folder scan: unreadable is unindexed
+      }
+    }
+
+    for (const item of missing.length ? await scanOnWorker(missing) : []) {
+      const info = await stat(item.file).catch(() => null);
+      if (!info) continue;
+      cache[item.file] = {
+        size: info.size,
+        mtime: info.mtimeMs,
+        title: item.title,
+        artist: item.artist,
+        album: item.album,
+        durationMs: item.durationMs,
+        artUrl: item.artUrl,
+        hasPicture: item.hasPicture,
+      };
+    }
+    persistTagCache();
+
+    const byId = new Map(index.tracks.map((track) => [track.id, track]));
+    for (const file of files) {
+      const entry = cache[file];
+      if (!entry) continue;
+      const id = hash(file);
+      byId.set(id, {
+        id,
+        source: "local",
+        title: entry.title || titleFromPath(file),
+        artists: [entry.artist].filter(Boolean),
+        album: entry.album || undefined,
+        durationMs: entry.durationMs || 0,
+        artUrl: entry.artUrl || "",
+        url: file,
+      });
+      paths.set(id, file);
+    }
+
+    const tracks = [...byId.values()].sort((a, b) => {
+      const album = (a.album || "").localeCompare(b.album || "");
+      if (album !== 0) return album;
+      return a.title.localeCompare(b.title);
+    });
+
+    // a drop keeps whatever folder was already indexed, so the Settings line
+    // does not start claiming the library lives somewhere it does not
+    index = {
+      folder: index.folder,
+      scannedAt: Date.now(),
+      tracks,
+    };
+    save();
+  } finally {
+    scanning = false;
+  }
+
+  return state();
+}
+
 export async function clearLibrary(): Promise<LocalLibraryState> {
   await load();
   index = { folder: null, scannedAt: 0, tracks: [] };

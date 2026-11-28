@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   AccountProvider,
   AccountState,
@@ -117,6 +117,25 @@ const api = {
   clearLocalLibrary: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:clear"),
   /** open the containing folder for a local track, in the OS file manager */
   revealLocal: (track: Track): Promise<boolean> => ipcRenderer.invoke("local:reveal", track),
+  /**
+   * Turn dropped File objects into paths and index them.
+   *
+   * A sandboxed renderer cannot read `File.path`, and `webUtils` is the only
+   * supported way across that line. Bytes never travel: only the path list.
+   */
+  importLocalFiles: (files: File[]): Promise<LocalLibraryState> =>
+    ipcRenderer.invoke(
+      "local:import",
+      files
+        .map((file) => {
+          try {
+            return webUtils.getPathForFile(file);
+          } catch {
+            return "";
+          }
+        })
+        .filter(Boolean)
+    ),
 
   engineInfo: (): Promise<EngineInfo> => ipcRenderer.invoke("engine:info"),
 
