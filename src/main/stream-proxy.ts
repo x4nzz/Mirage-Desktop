@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
  * media element whose bytes arrived without CORS headers - and `googlevideo`
  * sends `cross-origin-resource-policy: cross-origin` and no
  * `access-control-allow-origin` at all. Measured: a ranged GET to a live
- * YouTube stream answers `206 audio/mp4` and the header list has no ACAO, so
+ * YouTube stream answers `206 audio/webm` and the header list has no ACAO, so
  * `crossOrigin="anonymous"` turns the load into `MEDIA_ERR_SRC_NOT_SUPPORTED`
  * and the player says "no supported source was found" for a URL that is
  * perfectly good.
@@ -16,11 +16,12 @@ import { createHash } from "node:crypto";
  * or hand the element bytes that came from an origin it already trusts. So the
  * main process fetches the stream and re-serves it over `mirage://stream/<key>`
  * with `access-control-allow-origin: *`, forwarding `Range` in both directions
- * so seeking still works.
+ * and streaming the body straight through, so seeking works and the element
+ * never waits on a download that finished before it got the answer.
  *
  * The URL is never in the path. A key is a hash of a URL the resolver already
  * minted, kept in this process - so the renderer cannot ask the proxy for an
- * arbitrary address, which is the same allow-list rule the `local` and `art`
+ * arbitrary address, which is the same allow-list rule the `local` and `cover`
  * handlers follow.
  */
 
@@ -41,8 +42,6 @@ const MEDIA_AGENT =
 interface Entry {
   url: string;
   at: number;
-  /** Total byte length, learned from the first Content-Range. 0 until then. */
-  size: number;
 }
 
 const routes = new Map<string, Entry>();
@@ -53,14 +52,15 @@ const MAX_ROUTES = 512;
 const ROUTE_TTL = 6 * 60 * 60 * 1000;
 
 /**
- * How much of the file one answer carries.
+ * The shape a media element opens with.
  *
- * The CDN caps a range request at a megabyte: measured on a live URL,
- * `bytes=0-1048575` is 206 and `bytes=0-2097151` is 403, so a larger chunk is
- * refused rather than truncated. The element asks for the next chunk on its
- * own, so a four-megabyte song is four short requests and a seek is one more.
+ * Chromium asks for `bytes=0-` on the first request, and googlevideo answers
+ * that shape only for a URL minted by yt-dlp - measured on a live URL: the
+ * open-ended range, the whole file, and any interior megabyte all answer 206.
+ * (An InnerTube URL answers exactly one megabyte and then 403, which is why
+ * that resolver is no longer the one that mints playback URLs.)
  */
-const CHUNK_BYTES = 1024 * 1024;
+const OPEN_RANGE = "bytes=0-";
 
 function keyFor(url: string): string {
   return createHash("sha1").update(url).digest("hex").slice(0, 32);
@@ -82,7 +82,7 @@ export function proxied(url: string): string {
   if (!PROXY_HOST.test(host)) return url;
 
   const key = keyFor(url);
-  routes.set(key, { url, at: Date.now(), size: 0 });
+  routes.set(key, { url, at: Date.now() });
   if (routes.size > MAX_ROUTES) {
     const now = Date.now();
     for (const [entryKey, entry] of routes) {
@@ -98,26 +98,9 @@ export function proxied(url: string): string {
   return `mirage://stream/${key}`;
 }
 
-/**
- * The file's length, from a one-byte range. Cached on the route, so a track
- * pays this once and every seek after it is exact.
- */
-async function probeSize(url: string): Promise<number> {
-  try {
-    const res = await fetch(url, {
-      headers: { Range: "bytes=0-0", "User-Agent": MEDIA_AGENT, Accept: "*/*" },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return 0;
-    const total = /\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
-    return total ? Number(total[1]) : 0;
-  } catch {
-    return 0;
-  }
-}
-
 /** Everything a media element needs to keep seeking inside the stream. */
-function corsHeaders(extra: Record<string, string>): Headers {  const headers = new Headers(extra);
+function corsHeaders(extra: Record<string, string>): Headers {
+  const headers = new Headers(extra);
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set("Access-Control-Allow-Headers", "Range");
   headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
@@ -133,24 +116,10 @@ export async function serveStream(request: Request): Promise<Response> {
     return new Response("not found", { status: 404, headers: corsHeaders({}) });
   }
 
-  // The CDN refuses an open-ended range and it refuses an end past the file:
-  // measured against a live URL, `bytes=0-` is 403, `bytes=0-99999999` is 403,
-  // and `bytes=0-1023` is 206. A media element opens with exactly the first
-  // shape, which is why a perfectly good stream loads as "format error" and
-  // why the app used to die on a 403 it never saw.
-  //
-  // So the size is learned first from a one-byte range, then every answer is a
-  // closed range inside it. The element still gets a 206 with the real
-  // Content-Range, so it keeps asking for the next chunk and seeking works.
-  if (!entry.size) entry.size = await probeSize(entry.url);
-
-  const asked = request.headers.get("Range");
-  const match = asked ? /bytes=(\d*)-(\d*)/.exec(asked) : null;
-  const start = match?.[1] ? Number(match[1]) : 0;
-  const last = entry.size > 0 ? entry.size - 1 : start + CHUNK_BYTES - 1;
-  const wantedEnd = match?.[2] ? Number(match[2]) : start + CHUNK_BYTES - 1;
-  const end = Math.min(wantedEnd, last);
-  const range = `bytes=${start}-${Math.max(start, end)}`;
+  // The element's own Range goes upstream untouched: a seek is one request at
+  // the offset it wants, and a suffix range (`bytes=-5000`, the tail of a
+  // file) is a shape a regex rewrite would break.
+  const range = request.headers.get("Range") || OPEN_RANGE;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
@@ -185,6 +154,9 @@ export async function serveStream(request: Request): Promise<Response> {
     if (length) headers.set("Content-Length", length);
     if (contentRange) headers.set("Content-Range", contentRange);
 
+    // `body` is a live stream: the element starts decoding on the first bytes
+    // instead of waiting for the whole track, and a seek aborts the old body
+    // when the element closes the request.
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch (error) {
     return new Response(`upstream failed: ${String(error).slice(0, 120)}`, {

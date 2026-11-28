@@ -1,7 +1,6 @@
 import type {
   AccountProvider,
   AccountState,
-  ArtCacheStats,
   ArtSize,
   ArtistProfile,
   ChatReply,
@@ -56,8 +55,6 @@ declare global {
       artworkBatch(tracks: Track[], size?: ArtSize): Promise<Record<string, string>>;
       /** portrait + discography for an artist page */
       artist(name: string): Promise<ArtistProfile>;
-      artStats(): Promise<ArtCacheStats>;
-      clearArt(): Promise<ArtCacheStats>;
       ai: {
         chat(request: ChatRequest): Promise<ChatReply>;
         speak(request: SpeakRequest): Promise<{ audio: string; mime: string }>;

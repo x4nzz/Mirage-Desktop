@@ -153,11 +153,6 @@ export interface LocalLibraryState {
 /** the three sizes the UI actually paints, so the CDN is never asked for more */
 export type ArtSize = "thumb" | "grid" | "full";
 
-export interface ArtCacheStats {
-  files: number;
-  bytes: number;
-}
-
 /* ----------------------------------------------------------
    the DJ
    ---------------------------------------------------------- */

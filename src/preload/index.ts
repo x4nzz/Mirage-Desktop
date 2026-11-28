@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   AccountProvider,
   AccountState,
-  ArtCacheStats,
   ArtSize,
   ArtistProfile,
   ChatReply,
@@ -75,9 +74,6 @@ const api = {
 
   /** portrait + discography for an artist page */
   artist: (name: string): Promise<ArtistProfile> => ipcRenderer.invoke("artist:profile", name),
-
-  artStats: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:stats"),
-  clearArt: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:clear"),
 
   ai: {
     chat: (request: ChatRequest): Promise<ChatReply> => ipcRenderer.invoke("ai:chat", request),

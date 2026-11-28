@@ -6,7 +6,6 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { RpcActivity, SourceId, StreamReply, Track } from "../shared/types";
 import { connect, disconnect, listAccounts, refreshJar, type Provider } from "./accounts";
-import { artCacheSize, clearArtCache, pruneArtCache, serveArt } from "./artcache";
 import { chat, listModels, speak, voices, type ChatRequest, type ModelsRequest, type SpeakRequest } from "./ai";
 import { resolveArtist, resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
@@ -34,11 +33,11 @@ function asSize(value: unknown): ArtSize {
 }
 
 /**
- * Two private schemes, both of them allow-lists rather than file servers:
+ * Three private routes, all of them allow-lists rather than file servers:
  *
- *   mirage://local/<id>   an audio file the library indexed
- *   mirage://cover/<id>   a cover extracted from that file
- *   mirage://art/<hash>   a catalogue cover downloaded by the resolver
+ *   mirage://local/<id>    an audio file the library indexed
+ *   mirage://cover/<id>    a cover extracted from that file
+ *   mirage://stream/<hash> bytes relayed from a CDN that sends no CORS header
  *
  * None accepts a path. The renderer asks for an id it was handed, and
  * the main process maps that id back to a path it chose. A guessed id is a
@@ -129,10 +128,6 @@ async function handleMirage(request: Request): Promise<Response> {
 
   if (url.hostname === "stream") {
     return serveStream(request);
-  }
-
-  if (url.hostname === "art") {
-    return serveArt(name, request.headers.get("Range"));
   }
 
   if (url.hostname === "cover") {
@@ -282,12 +277,6 @@ ipcMain.handle("artist:profile", async (_event, name: unknown) =>
   resolveArtist(String(name ?? "").slice(0, 120))
 );
 
-ipcMain.handle("art:stats", () => artCacheSize());
-ipcMain.handle("art:clear", async () => {
-  await clearArtCache();
-  return artCacheSize();
-});
-
 /* The renderer never sees a local path, so "show in folder" is a request for
    the main process to reveal a track id it already knows the path for. */
 ipcMain.handle("local:reveal", async (_event, track: Track) => {
@@ -432,9 +421,6 @@ void app.whenReady().then(() => {
   // Same for SoundCloud's client id: one scrape now, or one scrape while the
   // first search waits on it.
   setTimeout(warmSoundCloud, 2_000);
-  // Covers are cached at 1400px now, so the directory is worth a look once per
-  // launch rather than growing until someone notices the disk.
-  setTimeout(() => void pruneArtCache().catch(() => undefined), 6_000);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

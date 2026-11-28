@@ -381,6 +381,12 @@ class MirageEngine {
       if (audio !== audioGraph.active) return;
       if (audio.readyState === 0) return;
       this.set({ position: audio.currentTime * 1000 });
+      // A deck whose clock is moving with data in hand is not buffering,
+      // whatever the last `waiting` said. Without this a single stall leaves
+      // the play button spinning for the rest of the track.
+      if (this.state.buffering && !audio.paused && audio.readyState >= 3) {
+        this.set({ buffering: false });
+      }
       this.maybeCrossfade();
     });
 

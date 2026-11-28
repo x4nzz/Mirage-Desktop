@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AccountState, ArtCacheStats, EngineHealth, RpcConfig } from "../../../shared/types";
+import type { AccountState, EngineHealth, RpcConfig } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { dj } from "../lib/dj";
@@ -29,10 +29,6 @@ const NORMALIZE_CHOICES: { id: NormalizeMode; label: string; note: string }[] = 
   { id: "tight", label: "Tight", note: "±9 dB over a 6 second window." },
 ];
 
-function megabytes(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /**
  * The section index.
  *
@@ -59,7 +55,6 @@ export function Settings(): JSX.Element {
   const d = useDj();
   const { config: rpcCfg, status: rpcStatus } = useRpc();
   const setRpc = (patch: Partial<RpcConfig>) => rpc.setConfig(patch);
-  const [cache, setCache] = useState<ArtCacheStats | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [health, setHealth] = useState<EngineHealth | null>(null);
   const [repairing, setRepairing] = useState(false);
@@ -70,7 +65,6 @@ export function Settings(): JSX.Element {
   const provider = dj.provider();
 
   useEffect(() => {
-    void window.mirage.artStats().then(setCache).catch(() => setCache(null));
     void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
     void window.mirage.accounts.list().then(setAccounts).catch(() => setAccounts([]));
     void window.mirage.appVersion().then(setAppVersion).catch(() => setAppVersion(""));
@@ -923,26 +917,6 @@ export function Settings(): JSX.Element {
 
       <section className="panel" hidden={section !== "data"}>
         <h2 className="panel-title">Data</h2>
-
-        <div className="row-field">
-          <div>
-            <span className="field-label">Cover cache</span>
-            <span className="field-hint block">
-              {cache
-                ? `${cache.files} covers, ${megabytes(cache.bytes)} on disk. Served locally after the first load.`
-                : "Reading cache size…"}
-            </span>
-          </div>
-          <button
-            className="pill"
-            type="button"
-            onClick={() =>
-              void window.mirage.clearArt().then(setCache).catch(() => undefined)
-            }
-          >
-            Clear
-          </button>
-        </div>
 
         <div className="row-field">
           <div>

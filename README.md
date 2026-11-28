@@ -45,8 +45,9 @@ Liquid Glass.
   default.
 - **Fast artwork.** Deezer is asked first, at a CDN size that is already cached
   (`thumb` 128, `grid` 400, `full` 1400 - the now-playing bed is a full-width
-  column), and the bytes land on disk. The second look at a cover is a local
-  read, not a network round trip. The cache prunes itself past 512 MB.
+  column). The URL the resolver hands back is the CDN's own, so Chromium's
+  HTTP cache does the repeat work and there is no second copy on disk to keep
+  in sync or prune.
 - **Animated covers.** The art drifts on a 54 second alternate and crossfades on
   every skip. No white flash.
 - **Lyrics from four providers at once.** LRCLIB, NetEase, Kugou and `lyrics.ovh`,
