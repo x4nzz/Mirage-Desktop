@@ -71,8 +71,9 @@ export function Settings(): JSX.Element {
     void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
     void window.mirage.accounts.list().then(setAccounts).catch(() => setAccounts([]));
     void window.mirage
-      .appInfo()
+      .appInfo?.()
       .then((info) => {
+        if (!info) return;
         setAppVersion(info.version);
         setRuntime({ electron: info.electron, chromium: info.chromium, node: info.node });
       })
