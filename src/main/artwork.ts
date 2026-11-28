@@ -36,11 +36,21 @@ import { scoreMatch } from "./match";
 
 export type ArtSize = "thumb" | "grid" | "full";
 
+/**
+ * `full` is the now-playing bed, which is a 100% width column: 700 CSS px on a
+ * 1440 window, so 1400 device px at 2x. Deezer's CDN answers 1800 and 403s at
+ * 2000; iTunes serves its own master for any request above it, measured at
+ * 167 KB from 2000 upward, so asking for 3000 costs nothing over asking 1400.
+ */
 const PIXELS: Record<ArtSize, number> = {
   thumb: 128,
   grid: 400,
-  full: 1000,
+  full: 1400,
 };
+
+const DEEZER_MAX = 1800;
+/** above this iTunes returns the source file regardless of what was asked */
+const ITUNES_MASTER = 3000;
 
 const ACCEPT = 0.62;
 /** above this, the second tier is not worth a request */
@@ -111,12 +121,13 @@ const DEEZER_SIZE = /\/(\d+)x(\d+)-/;
  */
 function sizeDeezer(url: string, px: number): string {
   if (!DEEZER_SIZE.test(url)) return url;
-  return url.replace(DEEZER_SIZE, `/${px}x${px}-`);
+  return url.replace(DEEZER_SIZE, `/${Math.min(px, DEEZER_MAX)}x${Math.min(px, DEEZER_MAX)}-`);
 }
 
 /** iTunes answers any NxNbb, and 100x100 is what the search index returns */
 function sizeItunes(url: string, px: number): string {
-  return url.replace(/\/\d+x\d+(bb|-\d+)?\.(jpg|png|jpeg)$/i, `/${px}x${px}bb.$2`);
+  const want = px >= 1000 ? ITUNES_MASTER : px;
+  return url.replace(/\/\d+x\d+(bb|-\d+)?\.(jpg|png|jpeg)$/i, `/${want}x${want}bb.$2`);
 }
 
 /** the archive only stores 250, 500 and 1200 */

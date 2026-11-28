@@ -226,3 +226,48 @@ export async function artBytes(name: string): Promise<string | null> {
     return null;
   }
 }
+
+/* ----------------------------------------------------------
+   eviction
+   ----------------------------------------------------------
+   The cache grew from 1000px to 1400px covers, which is roughly 200 KB a
+   track instead of 105 KB. Nothing evicted, so a heavy listener would sit on
+   a gigabyte of covers they never scroll back to. A budget is cheaper than a
+   settings toggle nobody flips: past 512 MB the oldest half is dropped, which
+   leaves the working set (recent plays, open grids) untouched because those
+   are the most recently written.
+   ---------------------------------------------------------- */
+
+const BUDGET_BYTES = 512 * 1024 * 1024;
+
+export async function pruneArtCache(): Promise<void> {
+  const { readdir, unlink } = await import("node:fs/promises");
+
+  let names: string[];
+  try {
+    names = await readdir(artDir());
+  } catch {
+    return;
+  }
+
+  const entries: { name: string; size: number; at: number }[] = [];
+  let total = 0;
+  for (const name of names) {
+    if (!artPathFor(name)) continue;
+    const info = await stat(join(artDir(), name)).catch(() => null);
+    if (!info) continue;
+    entries.push({ name, size: info.size, at: info.mtimeMs });
+    total += info.size;
+  }
+  if (total <= BUDGET_BYTES) return;
+
+  entries.sort((a, b) => a.at - b.at);
+  let freed = 0;
+  const target = total - BUDGET_BYTES / 2;
+  for (const entry of entries) {
+    if (freed >= target) break;
+    await unlink(join(artDir(), entry.name)).catch(() => undefined);
+    ready.delete(entry.name);
+    freed += entry.size;
+  }
+}

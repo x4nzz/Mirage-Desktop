@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { RpcActivity, SourceId, StreamReply, Track } from "../shared/types";
 import { connect, disconnect, listAccounts, refreshJar, type Provider } from "./accounts";
-import { artCacheSize, clearArtCache, serveArt } from "./artcache";
+import { artCacheSize, clearArtCache, pruneArtCache, serveArt } from "./artcache";
 import { chat, listModels, speak, voices, type ChatRequest, type ModelsRequest, type SpeakRequest } from "./ai";
 import { resolveArtist, resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
@@ -403,6 +403,9 @@ void app.whenReady().then(() => {
   // Same for SoundCloud's client id: one scrape now, or one scrape while the
   // first search waits on it.
   setTimeout(warmSoundCloud, 2_000);
+  // Covers are cached at 1400px now, so the directory is worth a look once per
+  // launch rather than growing until someone notices the disk.
+  setTimeout(() => void pruneArtCache().catch(() => undefined), 6_000);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
