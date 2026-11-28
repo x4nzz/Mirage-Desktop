@@ -85,6 +85,30 @@ export function Home(): JSX.Element {
         )
       : [];
 
+  /* "Listen again" used to redraw the same six tracks as "Recently played",
+     one shelf apart, at a different size - the same data twice. It is albums
+     now: the records behind what you played, deduplicated, so the two shelves
+     are two different things and the cover is doing work the track row cannot.
+     A record with no album tag falls back to its own title, which keeps local
+     files in the shelf instead of dropping them. */
+  const albums = recent.reduce<
+    { key: string; name: string; artist: string; art: Track; tracks: Track[] }[]
+  >((list, item) => {
+    const name = item.album || item.title;
+    const key = `${name}:${item.artists[0] || ""}`;
+    const found = list.find((entry) => entry.key === key);
+    if (found) found.tracks.push(item);
+    else
+      list.push({
+        key,
+        name,
+        artist: artistLine(item.artists),
+        art: item,
+        tracks: [item],
+      });
+    return list;
+  }, []);
+
   return (
     <div className="view home">
       <header className="page-head">
@@ -133,25 +157,25 @@ export function Home(): JSX.Element {
         </Shelf>
       ) : null}
 
-      {recent.length ? (
+      {albums.length ? (
         <Shelf title="Listen again" onMore={() => engine.setView("library")}>
           <div className="art-shelf">
-            {recent.slice(0, 6).map((item) => (
+            {albums.slice(0, 6).map((album) => (
               <button
-                key={`${item.source}:${item.id}`}
+                key={album.key}
                 type="button"
                 className="art-card"
-                onClick={() => void engine.play(item, recent)}
-                onMouseEnter={() => engine.prefetch(item)}
+                onClick={() => void engine.play(album.tracks[0], album.tracks)}
+                onMouseEnter={() => engine.prefetch(album.art)}
               >
                 <span className="art-card-art">
-                  <Cover track={item} fill className="art-card-cover" rounded={10} />
+                  <Cover track={album.art} fill className="art-card-cover" rounded={10} />
                   <span className="art-card-play">
                     <IconPlay size={16} />
                   </span>
                 </span>
-                <span className="art-card-title">{item.title}</span>
-                <span className="art-card-sub">{artistLine(item.artists)}</span>
+                <span className="art-card-title">{album.name}</span>
+                <span className="art-card-sub">{album.artist}</span>
               </button>
             ))}
           </div>
