@@ -44,9 +44,9 @@ export const THEMES: Theme[] = [
       "--hairline-strong": "rgba(255, 255, 255, 0.12)",
       "--highlight": "inset 0 1px 0 rgba(255, 255, 255, 0.09)",
       "--radius-art": "8px",
-      "--bed": "0.85",
-      "--bed-sat": "220%",
-      "--bed-tint": "rgba(10, 10, 12, 0.18)",
+      "--bed": "0.70",
+      "--bed-sat": "118%",
+      "--bed-tint": "rgba(9, 9, 12, 0.58)",
     },
   },
   {
@@ -70,9 +70,9 @@ export const THEMES: Theme[] = [
       "--shadow": "0 20px 52px rgba(0, 0, 0, 0.6)",
       "--shadow-lift": "0 30px 78px rgba(0, 0, 0, 0.72)",
       "--radius-art": "4px",
-      "--bed": "0.4",
-      "--bed-sat": "105%",
-      "--bed-tint": "rgba(0, 0, 0, 0.78)",
+      "--bed": "0.26",
+      "--bed-sat": "100%",
+      "--bed-tint": "rgba(0, 0, 0, 0.86)",
     },
   },
   {
@@ -96,9 +96,9 @@ export const THEMES: Theme[] = [
       "--shadow": "0 18px 48px rgba(0, 0, 0, 0.42)",
       "--shadow-lift": "0 28px 70px rgba(0, 0, 0, 0.55)",
       "--radius-art": "6px",
-      "--bed": "0.7",
-      "--bed-sat": "160%",
-      "--bed-tint": "rgba(20, 18, 15, 0.42)",
+      "--bed": "0.54",
+      "--bed-sat": "112%",
+      "--bed-tint": "rgba(19, 17, 14, 0.66)",
     },
   },
   {
@@ -122,9 +122,9 @@ export const THEMES: Theme[] = [
       "--shadow": "0 20px 54px rgba(2, 4, 24, 0.5)",
       "--shadow-lift": "0 30px 76px rgba(2, 4, 24, 0.62)",
       "--radius-art": "10px",
-      "--bed": "0.82",
-      "--bed-sat": "205%",
-      "--bed-tint": "rgba(10, 11, 26, 0.52)",
+      "--bed": "0.60",
+      "--bed-sat": "122%",
+      "--bed-tint": "rgba(9, 10, 24, 0.68)",
     },
   },
   {
@@ -148,9 +148,9 @@ export const THEMES: Theme[] = [
       "--shadow": "0 18px 48px rgba(10, 4, 0, 0.46)",
       "--shadow-lift": "0 28px 70px rgba(10, 4, 0, 0.6)",
       "--radius-art": "8px",
-      "--bed": "0.8",
-      "--bed-sat": "195%",
-      "--bed-tint": "rgba(22, 14, 9, 0.40)",
+      "--bed": "0.56",
+      "--bed-sat": "116%",
+      "--bed-tint": "rgba(20, 13, 9, 0.64)",
     },
   },
   {
@@ -174,9 +174,9 @@ export const THEMES: Theme[] = [
       "--shadow": "0 18px 48px rgba(0, 6, 12, 0.44)",
       "--shadow-lift": "0 28px 70px rgba(0, 6, 12, 0.58)",
       "--radius-art": "6px",
-      "--bed": "0.58",
-      "--bed-sat": "135%",
-      "--bed-tint": "rgba(11, 16, 21, 0.50)",
+      "--bed": "0.40",
+      "--bed-sat": "106%",
+      "--bed-tint": "rgba(10, 15, 20, 0.72)",
     },
   },
 ];
@@ -187,12 +187,29 @@ export function themeById(id: string): Theme {
   return THEMES.find((theme) => theme.id === id) || THEMES[0];
 }
 
-/** write a theme onto :root without touching anything else */
+/**
+ * Write a theme onto `:root` without touching anything else.
+ *
+ * The previous theme's keys are removed first. Without that, switching from a
+ * theme that defines a key to one that does not leaves the old value behind,
+ * and the app ends up in a combination no theme ever described - which is
+ * exactly the kind of half-applied state that makes a design system look
+ * accidental.
+ */
+let applied: string[] = [];
+
 export function applyTheme(id: string): void {
   const theme = themeById(id);
   const root = document.documentElement;
+
+  for (const name of applied) root.style.removeProperty(name);
+
+  const names: string[] = [];
   for (const [name, value] of Object.entries(theme.vars)) {
     root.style.setProperty(name, value);
+    names.push(name);
   }
+
+  applied = names;
   root.dataset.theme = theme.id;
 }

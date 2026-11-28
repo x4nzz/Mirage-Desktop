@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatReply, SourceId, Track, Voice } from "../../../shared/types";
+import type { ChatMessage, ChatReply, SecretId, SecretState, SourceId, Track, Voice } from "../../../shared/types";
 import { detectProvider, rankModels, type AiProvider } from "../../../shared/providers";
 import { engine } from "./engine";
 import { THEMES } from "./themes";
@@ -32,10 +32,8 @@ export interface DjMessage {
 
 export interface DjConfig {
   baseUrl: string;
-  apiKey: string;
   model: string;
   autoSpeak: boolean;
-  elevenKey: string;
   voiceId: string;
   voiceName: string;
   /** the provider id the model was last reconciled against */
@@ -48,6 +46,8 @@ export interface DjState {
   status: string;
   messages: DjMessage[];
   config: DjConfig;
+  /** which provider keys are stored, never the keys themselves */
+  keys: SecretState;
   speaking: boolean;
   voices: Voice[];
   error: string | null;
@@ -62,10 +62,8 @@ const MAX_LOG = 60;
 
 const DEFAULT_CONFIG: DjConfig = {
   baseUrl: "https://api.openai.com/v1",
-  apiKey: "",
   model: "gpt-4o-mini",
   autoSpeak: false,
-  elevenKey: "",
   voiceId: "21m00Tcm4TlvDq8ikWAM",
   voiceName: "Rachel",
 };
@@ -90,6 +88,22 @@ function writeJson(key: string, value: unknown): void {
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10);
+}
+
+/**
+ * Strip Electron's IPC wrapper off a main-process error.
+ *
+ * A rejected `ipcRenderer.invoke` arrives as
+ * `Error invoking remote method 'ai:chat': Error: Provider responded 404`.
+ * The first two clauses are transport noise; the third is the only part the
+ * user can act on.
+ */
+function cleanError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw
+    .replace(/^Error invoking remote method '[^']*':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim();
 }
 
 /* ----------------------------------------------------------
@@ -287,18 +301,42 @@ class DjStore {
   private audio: HTMLAudioElement | null = null;
 
   constructor() {
-    const config: DjConfig = {
-      ...DEFAULT_CONFIG,
-      ...readJson<Partial<DjConfig>>(CONFIG_KEY, {}),
-    };
+    const raw = readJson<Partial<DjConfig> & { apiKey?: string; elevenKey?: string }>(
+      CONFIG_KEY,
+      {}
+    );
+
+    // Keys used to sit in this object. A profile that predates the keychain
+    // still has them, so they are lifted into safeStorage once and then
+    // removed from the config that is written back - otherwise the plaintext
+    // copy would outlive the migration forever.
+    const legacyAi = (raw.apiKey || "").trim();
+    const legacyEleven = (raw.elevenKey || "").trim();
+    delete raw.apiKey;
+    delete raw.elevenKey;
+
+    const config: DjConfig = { ...DEFAULT_CONFIG, ...raw };
 
     // A config saved before provider detection existed has no `provider`
     // stamp and may point at a model the endpoint cannot serve. Reconcile
-    // once at boot so the first send after upgrading just works.
-    const detected = detectProvider(config.baseUrl, config.apiKey);
+    // once at boot so the first send after upgrading just works. The key is
+    // not available here any more - it lives in the OS keychain - so the
+    // endpoint is the only signal, which is enough for every provider whose
+    // base URL is distinctive.
+    const detected = detectProvider(config.baseUrl, "");
     if (!config.provider && detected.id !== "custom") {
       config.provider = detected.id;
       if (!config.model.trim()) config.model = detected.recommended;
+    }
+
+    writeJson(CONFIG_KEY, config);
+
+    if (legacyAi || legacyEleven) {
+      void (async () => {
+        if (legacyAi) await window.mirage.secrets.set("ai", legacyAi);
+        if (legacyEleven) await window.mirage.secrets.set("eleven", legacyEleven);
+        await this.refreshKeyState();
+      })().catch(() => undefined);
     }
 
     this.state = {
@@ -307,12 +345,71 @@ class DjStore {
       status: "idle",
       messages: readJson<DjMessage[]>(LOG_KEY, []).slice(-MAX_LOG),
       config,
+      keys: {
+        ai: Boolean(legacyAi),
+        eleven: Boolean(legacyEleven),
+        encrypted: true,
+      },
       speaking: false,
       voices: [],
       error: null,
       models: detected.models,
       modelsLoading: false,
     };
+
+    void this.refreshKeyState();
+  }
+
+  /**
+   * Ask main which keys exist. The renderer never sees a value, so the UI can
+   * say "stored" without holding anything that could leak into a crash dump.
+   */
+  async refreshKeyState(): Promise<void> {
+    try {
+      this.set({ keys: await window.mirage.secrets.state() });
+    } catch {
+      // a build without the channel simply has no stored keys
+    }
+  }
+
+  /**
+   * Save a provider key.
+   *
+   * The key is written straight through to the OS keychain and dropped from
+   * renderer memory, so `localStorage` never holds one and a reload cannot
+   * resurrect it. Detection still runs here, on the pasted value, because the
+   * key prefix is the strongest hint about which provider it belongs to.
+   */
+  async saveKey(slot: SecretId, value: string): Promise<void> {
+    const trimmed = value.trim();
+    try {
+      const keys = await window.mirage.secrets.set(slot, trimmed);
+      this.set({ keys, error: null });
+    } catch (err) {
+      this.set({ error: cleanError(err) });
+      return;
+    }
+
+    if (slot !== "ai" || !trimmed) return;
+
+    const provider = detectProvider(this.state.config.baseUrl, trimmed);
+    const next: DjConfig = { ...this.state.config };
+    if (provider.id !== "custom") {
+      next.baseUrl = provider.baseUrl;
+      next.provider = provider.id;
+      next.model = provider.recommended || next.model;
+    }
+    this.set({ config: next });
+    writeJson(CONFIG_KEY, next);
+    void this.refreshModels();
+  }
+
+  async clearKey(slot: SecretId): Promise<void> {
+    try {
+      this.set({ keys: await window.mirage.secrets.clear(slot) });
+    } catch (err) {
+      this.set({ error: cleanError(err) });
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -341,23 +438,15 @@ class DjStore {
     const previous = this.state.config;
     const next = { ...previous, ...patch };
 
-    // Changing the endpoint or the key can change who is answering. When it
-    // does, the old model id is almost always invalid there, so the model is
-    // reconciled in the same tick instead of failing on the next send.
-    const endpointMoved =
-      patch.baseUrl !== undefined || patch.apiKey !== undefined;
+    // Changing the endpoint can change who is answering. When it does, the
+    // old model id is almost always invalid there, so the model is reconciled
+    // in the same tick instead of failing on the next send.
+    const endpointMoved = patch.baseUrl !== undefined;
     if (endpointMoved) {
-      const provider = detectProvider(next.baseUrl, next.apiKey);
+      const provider = detectProvider(next.baseUrl, "");
       const providerChanged = provider.id !== previous.provider;
 
       if (providerChanged) {
-        // A key identifies its provider more reliably than a placeholder URL
-        // does. If the user pasted a Groq key while the form still said
-        // OpenAI, the endpoint follows the key - that is the whole point of
-        // detection, and asking them to fix the URL too would be busywork.
-        if (patch.apiKey !== undefined && provider.id !== "custom") {
-          next.baseUrl = provider.baseUrl;
-        }
         next.model = provider.recommended || next.model;
         next.provider = provider.id === "custom" ? undefined : provider.id;
         if (next.provider === undefined) delete next.provider;
@@ -378,9 +467,9 @@ class DjStore {
     writeJson(CONFIG_KEY, next);
   }
 
-  /** The provider inferred from the current endpoint and key. */
+  /** The provider inferred from the current endpoint and stored key. */
   provider(): AiProvider {
-    return detectProvider(this.state.config.baseUrl, this.state.config.apiKey);
+    return detectProvider(this.state.config.baseUrl, "");
   }
 
   /**
@@ -389,16 +478,17 @@ class DjStore {
    * provider table stays the source of truth.
    */
   async refreshModels(): Promise<void> {
-    const { baseUrl, apiKey } = this.state.config;
-    const provider = detectProvider(baseUrl, apiKey);
-    if (!baseUrl.trim()) {
+    const { baseUrl } = this.state.config;
+    const provider = detectProvider(baseUrl, "");
+    if (!baseUrl.trim() || !this.state.keys.ai) {
       this.set({ models: provider.models });
       return;
     }
 
     this.set({ modelsLoading: true });
     try {
-      const ids = await window.mirage.ai.models(baseUrl, apiKey);
+      // empty key: main substitutes the one it holds in the OS keychain
+      const ids = await window.mirage.ai.models(baseUrl, "");
       const ranked = rankModels(ids, provider);
       this.set({
         models: ranked.length ? ranked : provider.models,
@@ -447,16 +537,15 @@ class DjStore {
      ---------------------------------------------------------- */
 
   async refreshVoices(): Promise<void> {
-    const key = this.state.config.elevenKey.trim();
-    if (!key) {
+    if (!this.state.keys.eleven) {
       this.set({ error: "Add an ElevenLabs key first." });
       return;
     }
     try {
-      const voices = await window.mirage.ai.voices(key);
+      const voices = await window.mirage.ai.voices("");
       this.set({ voices, error: voices.length ? null : "No voices on this account." });
     } catch (err) {
-      this.set({ error: err instanceof Error ? err.message : String(err) });
+      this.set({ error: cleanError(err) });
     }
   }
 
@@ -470,14 +559,14 @@ class DjStore {
   }
 
   async speak(text: string): Promise<void> {
-    const { elevenKey, voiceId } = this.state.config;
-    if (!elevenKey.trim() || !text.trim()) return;
+    const { voiceId } = this.state.config;
+    if (!this.state.keys.eleven || !text.trim()) return;
 
     this.stopVoice();
     this.set({ speaking: true });
     try {
       const { audio, mime } = await window.mirage.ai.speak({
-        apiKey: elevenKey,
+        apiKey: "",
         voiceId,
         text,
       });
@@ -491,7 +580,7 @@ class DjStore {
     } catch (err) {
       this.set({
         speaking: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: cleanError(err),
       });
     }
   }
@@ -664,9 +753,13 @@ class DjStore {
     const trimmed = text.trim();
     if (!trimmed || this.state.busy) return;
 
-    const { baseUrl, apiKey, model } = this.state.config;
+    const { baseUrl, model } = this.state.config;
     if (!baseUrl.trim() || !model.trim()) {
       this.set({ error: "Set an API base URL and a model in Settings first." });
+      return;
+    }
+    if (!this.state.keys.ai) {
+      this.set({ error: "Add a provider key in Settings first." });
       return;
     }
 
@@ -680,7 +773,7 @@ class DjStore {
       for (let round = 0; round < 5; round += 1) {
         const reply: ChatReply = await window.mirage.ai.chat({
           baseUrl,
-          apiKey,
+          apiKey: "",
           model,
           messages: [this.system(), ...this.history],
           tools: TOOLS,
@@ -715,7 +808,7 @@ class DjStore {
           try {
             outcome = await this.runTool(call.name, call.arguments);
           } catch (err) {
-            outcome = { ok: false, text: err instanceof Error ? err.message : String(err) };
+            outcome = { ok: false, text: cleanError(err) };
           }
           traces.push({ name: call.name, ok: outcome.ok, detail: outcome.text });
           this.history.push({
@@ -743,7 +836,7 @@ class DjStore {
         at: Date.now(),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = cleanError(err);
       this.set({ busy: false, status: "idle", error: message });
       this.push({ id: uid(), role: "dj", text: message, at: Date.now() });
     }

@@ -5,6 +5,7 @@ import { chmod, mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { status as innertubeStatus } from "./sources/innertube";
 
 /**
  * yt-dlp is the engine for every network source. It is a single binary that
@@ -102,6 +103,110 @@ const BASE_ARGS = [
   "--extractor-retries",
   "1",
 ];
+
+/* ----------------------------------------------------------
+   JavaScript runtime
+   ----------------------------------------------------------
+   YouTube's player now runs a JS challenge: the `n` parameter in a stream
+   URL is computed by obfuscated code that has to actually execute, and a
+   resolver that cannot execute it gets URLs that 403 on the first byte.
+   yt-dlp ships the *deciphering* logic but not a runtime to run it in, so it
+   looks for deno, node or bun on PATH.
+
+   A user who installed this app through an installer has none of those. That
+   is the whole failure mode: the app works on a developer machine and 403s on
+   every other machine. So the runtime is a first-class dependency - detect a
+   system one if it exists, otherwise download QuickJS once and point yt-dlp
+   at the file.
+   ---------------------------------------------------------- */
+
+const QUICKJS_URL =
+  "https://github.com/quickjs-ng/quickjs/releases/latest/download";
+
+function quickjsName(): string {
+  if (process.platform === "win32") {
+    return process.arch === "ia32" ? "qjs-windows-x86.exe" : "qjs-windows-x86_64.exe";
+  }
+  if (process.platform === "darwin") {
+    return process.arch === "arm64" ? "qjs-darwin-arm64" : "qjs-darwin-x86_64";
+  }
+  if (process.arch === "arm64") return "qjs-linux-aarch64";
+  if (process.arch === "ia32") return "qjs-linux-x86";
+  return "qjs-linux-x86_64";
+}
+
+/** Is `name` runnable? A version probe is the only honest check. */
+async function onPath(name: string): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    execFile(name, ["--version"], { timeout: 4_000, windowsHide: true }, (error) => {
+      resolve(!error);
+    });
+  });
+}
+
+async function downloadQuickJs(): Promise<string | null> {
+  const dir = binDir();
+  await mkdir(dir, { recursive: true });
+  const target = join(dir, process.platform === "win32" ? "qjs.exe" : "qjs");
+
+  if (await exists(target)) return target;
+
+  try {
+    console.log("[yt-dlp] fetching a JavaScript runtime");
+    const response = await fetch(`${QUICKJS_URL}/${quickjsName()}`, { redirect: "follow" });
+    if (!response.ok || !response.body) return null;
+
+    const temp = `${target}.part`;
+    await pipeline(Readable.fromWeb(response.body as any), createWriteStream(temp));
+    const { rename } = await import("node:fs/promises");
+    await rename(temp, target);
+    if (process.platform !== "win32") await chmod(target, 0o755);
+    return target;
+  } catch (error) {
+    console.warn("[yt-dlp] runtime download failed", error);
+    return null;
+  }
+}
+
+let runtimeArgs: string[] | null = null;
+let runtimeLabel = "";
+
+/**
+ * The `--js-runtimes` flags, resolved once.
+ *
+ * Order matters: a system Deno is the fastest and most complete, Node is next,
+ * and QuickJS is the floor. yt-dlp accepts more than one, but passing several
+ * makes it probe each on every spawn, so exactly one is passed.
+ */
+async function jsRuntimeArgs(): Promise<string[]> {
+  if (runtimeArgs) return runtimeArgs;
+
+  for (const name of ["deno", "bun", "node"]) {
+    if (await onPath(name)) {
+      runtimeArgs = ["--js-runtimes", name];
+      runtimeLabel = name;
+      console.log(`[yt-dlp] js runtime: system ${name}`);
+      return runtimeArgs;
+    }
+  }
+
+  const quickjs = await downloadQuickJs();
+  if (quickjs) {
+    runtimeArgs = ["--js-runtimes", `quickjs:${quickjs}`];
+    runtimeLabel = `quickjs (${quickjs})`;
+    console.log(`[yt-dlp] js runtime: bundled ${quickjs}`);
+    return runtimeArgs;
+  }
+
+  runtimeArgs = [];
+  runtimeLabel = "none";
+  console.warn("[yt-dlp] no js runtime - YouTube challenges may fail");
+  return runtimeArgs;
+}
+
+export function runtimeStatus(): string {
+  return runtimeLabel || "probing";
+}
 
 /**
  * YouTube hands out a different client per request and the ones that used to
@@ -283,6 +388,9 @@ export async function runYtDlp(
       return await exec(bin, [...BASE_ARGS, ...cookies, ...args], timeoutMs, maxBuffer);
     }
 
+    // YouTube is the only extractor that runs a JS challenge, so the runtime
+    // flags are only paid for on that path
+    const runtime = await jsRuntimeArgs();
     const ladder = client ? [client] : YOUTUBE_CLIENT_LADDER;
     let lastError = "yt-dlp failed";
 
@@ -294,7 +402,7 @@ export async function runYtDlp(
       try {
         const out = await exec(
           bin,
-          [...BASE_ARGS, ...cookies, ...extractorArgs, ...args],
+          [...BASE_ARGS, ...runtime, ...cookies, ...extractorArgs, ...args],
           timeoutMs,
           maxBuffer
         );
@@ -430,6 +538,8 @@ export async function engineHealth(): Promise<{
   version: string;
   ageDays: number;
   path: string;
+  jsRuntime: string;
+  innertube: { ok: boolean; failures: number; backoffMs: number };
 }> {
   const version = await binaryVersion();
   let ageDays = 0;
@@ -439,7 +549,16 @@ export async function engineHealth(): Promise<{
   } catch {
     ageDays = -1;
   }
-  return { version, ageDays, path: binaryPath };
+  // resolving the runtime here is what makes the diagnostics panel honest:
+  // it reports the runtime that will actually be used, not one that might be
+  await jsRuntimeArgs();
+  return {
+    version,
+    ageDays,
+    path: binaryPath,
+    jsRuntime: runtimeStatus(),
+    innertube: innertubeStatus(),
+  };
 }
 
 /** Write a Netscape cookie jar harvested from a login window. */

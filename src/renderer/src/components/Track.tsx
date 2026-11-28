@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Track } from "../../../shared/types";
 import { artistLine } from "../lib/format";
 import { engine } from "../lib/engine";
+import { openTrackMenu } from "../lib/menu";
 
 interface CoverProps {
   track: Track | null;
@@ -72,11 +73,9 @@ export function Cover({
           draggable={false}
           onError={() => setStep((current) => current + 1)}
         />
-      ) : (
-        <span className="cover-initial">
-          {(track?.title || "?").slice(0, 1).toUpperCase()}
-        </span>
-      )}
+      ) : track?.title ? (
+        <span className="cover-initial">{track.title.slice(0, 1).toUpperCase()}</span>
+      ) : null}
     </div>
   );
 }
@@ -100,6 +99,10 @@ export function TrackLink({ track, onPlay, active, playing }: TrackLinkProps): J
       type="button"
       className={`link-row${active ? " is-active" : ""}`}
       onClick={onPlay}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openTrackMenu(track, event);
+      }}
       onMouseEnter={() => engine.prefetch(track)}
     >
       <span className="link-art">
@@ -147,14 +150,27 @@ export function TrackRow({
   liked = false,
   compact = false,
 }: TrackRowProps): JSX.Element {
+  // a track the resolver has given up on stays visible and honest rather than
+  // silently vanishing from a playlist the user built
+  const reason = engine.unavailableReason(track);
+
   return (
     <div
-      className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}`}
-      onDoubleClick={onPlay}
-      onMouseEnter={() => engine.prefetch(track)}
+      className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}${
+        reason ? " is-unavailable" : ""
+      }`}
+      onDoubleClick={reason ? undefined : onPlay}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openTrackMenu(track, event);
+      }}
+      onMouseEnter={reason ? undefined : () => engine.prefetch(track)}
       role="button"
-      tabIndex={0}
+      tabIndex={reason ? -1 : 0}
+      aria-disabled={reason ? true : undefined}
+      title={reason || undefined}
       onKeyDown={(event) => {
+        if (reason) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onPlay();
@@ -163,28 +179,36 @@ export function TrackRow({
     >
       {index !== undefined && <span className="track-index">{index + 1}</span>}
 
-      <button className="track-art-button" type="button" onClick={onPlay} title="Play">
+      <button
+        className="track-art-button"
+        type="button"
+        onClick={reason ? undefined : onPlay}
+        title={reason ? "Unavailable" : "Play"}
+        disabled={Boolean(reason)}
+      >
         <Cover track={track} size={compact ? 38 : 44} />
-        <span className="track-art-overlay">
-          {active && playing ? (
-            <span className="eq" aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
-            </svg>
-          )}
-        </span>
+        {!reason && (
+          <span className="track-art-overlay">
+            {active && playing ? (
+              <span className="eq" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
+              </svg>
+            )}
+          </span>
+        )}
       </button>
 
       <div className="track-meta">
         <span className="track-title">{track.title}</span>
         <span className="track-artist">
-          {artistLine(track.artists)}
-          {track.album ? ` · ${track.album}` : ""}
+          {reason ? `Unavailable · ${reason}` : artistLine(track.artists)}
+          {!reason && track.album ? ` · ${track.album}` : ""}
         </span>
       </div>
 

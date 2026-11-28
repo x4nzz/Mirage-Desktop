@@ -1,4 +1,5 @@
 import type {
+  ArtistProfile,
   LocalLibraryState,
   LyricsResult,
   SourceId,
@@ -6,9 +7,10 @@ import type {
   Track,
 } from "../../../shared/types";
 import { extractAccent, fallbackAccent, type Accent } from "./accent";
+import { profileById } from "./eq";
 import { clamp } from "./format";
 
-export type ViewId = "home" | "search" | "library" | "settings";
+export type ViewId = "home" | "search" | "library" | "artist" | "settings";
 export type Backdrop = "art" | "dim" | "solid" | "glass";
 export type Repeat = "off" | "all" | "one";
 
@@ -33,6 +35,14 @@ export interface Config {
   panel: boolean;
   /** id from lib/themes.ts */
   theme: string;
+  /**
+   * Keep playing past the end of the queue.
+   *
+   * When the last track finishes, the provider's own Up Next feed is pulled
+   * in and appended. Off means the queue stops where it was built, which is
+   * what a user who queued an album wants.
+   */
+  autoplay: boolean;
 }
 
 export interface MirageState {
@@ -68,12 +78,63 @@ export interface MirageState {
   engine: string;
   nowPlayingOpen: boolean;
   paletteOpen: boolean;
+
+  /**
+   * Tracks that will never play, keyed `source:id`, with the reason.
+   *
+   * This is deliberately state and not a toast. A Spotify exclusive that only
+   * exists as a karaoke upload has to stay visibly unavailable in the row it
+   * came from, for as long as it is in the queue, or the queue keeps offering
+   * it and the user keeps clicking it.
+   */
+  unavailable: Record<string, string>;
+  /** a radio fetch is in flight at the end of the queue */
+  radioLoading: boolean;
+
+  /* artist page */
+  artistName: string;
+  artistProfile: ArtistProfile | null;
+  artistTracks: Track[];
+  artistLoading: boolean;
 }
 
 const CONFIG_KEY = "mirage:config:v1";
 const RECENT_KEY = "mirage:recent:v1";
 const LIKED_KEY = "mirage:liked:v1";
+const SESSION_KEY = "mirage:session:v1";
 const MAX_RECENT = 24;
+
+/**
+ * The queue survives a quit.
+ *
+ * A player that forgets what you were listening to is a player you stop
+ * leaving open. The session is the queue, the cursor and the playhead, written
+ * on every structural change and flushed on the way out. It is restored
+ * paused: launching an app should not start audio in a room that may be full
+ * of people.
+ */
+interface SavedSession {
+  queue: Track[];
+  index: number;
+  position: number;
+  source: SourceId;
+  shuffle: boolean;
+  repeat: Repeat;
+  at: number;
+}
+
+/** A week-old queue is not a session any more, it is a leftover. */
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Track identity everywhere: `(source, id)`.
+ *
+ * A YouTube video id and a SoundCloud numeric id are different namespaces, and
+ * a Spotify id is a third. Keying on `id` alone collides across providers.
+ */
+function trackKey(track: Pick<Track, "source" | "id">): string {
+  return `${track.source}:${track.id}`;
+}
 
 /** How far before the end the next stream is resolved and buffered. */
 const PRELOAD_LEAD = 15;
@@ -93,6 +154,7 @@ const DEFAULT_CONFIG: Config = {
   outputDevice: "",
   panel: false,
   theme: "mirage",
+  autoplay: true,
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -126,7 +188,12 @@ class MirageEngine {
   private loadToken = 0;
   private accentToken = 0;
   private saveTimer: number | null = null;
+  private sessionTimer: number | null = null;
   private crossfading = false;
+  /** where to seek once the restored track's stream is ready, in ms */
+  private resumeAt = 0;
+  /** tracks that have already spent their one fresh re-resolve */
+  private recovered = new Set<string>();
 
   /** The deck that is currently audible. Both decks share the graph. */
   private get audio(): HTMLAudioElement {
@@ -138,23 +205,48 @@ class MirageEngine {
     const recent = readJson<Track[]>(RECENT_KEY, []).slice(0, MAX_RECENT);
     const liked = readJson<Track[]>(LIKED_KEY, []);
 
+    // A saved session is only usable if every entry still looks like a track;
+    // a hand-edited profile or a half-written file must not poison the queue.
+    const saved = readJson<SavedSession | null>(SESSION_KEY, null);
+    const usable =
+      saved &&
+      Array.isArray(saved.queue) &&
+      saved.queue.length > 0 &&
+      saved.queue.length <= 500 &&
+      Date.now() - Number(saved.at || 0) < SESSION_TTL_MS &&
+      saved.queue.every(
+        (item) =>
+          item &&
+          typeof item.id === "string" &&
+          typeof item.source === "string" &&
+          Array.isArray(item.artists)
+      );
+
+    const queue = usable ? saved!.queue : [];
+    const index = usable
+      ? Math.min(Math.max(0, Math.floor(saved!.index)), queue.length - 1)
+      : -1;
+    const restored = index >= 0 ? queue[index] : null;
+
+    if (usable && saved!.position > 0) this.resumeAt = Math.floor(saved!.position);
+
     this.state = {
       view: "home",
       config,
-      queue: [],
-      index: -1,
-      track: null,
+      queue,
+      index,
+      track: restored,
       playing: false,
       buffering: false,
-      position: 0,
-      duration: 0,
-      shuffle: false,
-      repeat: "off",
+      position: this.resumeAt,
+      duration: restored ? restored.durationMs : 0,
+      shuffle: usable ? Boolean(saved!.shuffle) : false,
+      repeat: usable ? saved!.repeat ?? "off" : "off",
       accent: fallbackAccent("mirage"),
       recent,
       liked,
       query: "",
-      source: "ytmusic",
+      source: usable ? saved!.source ?? "ytmusic" : "ytmusic",
       results: [],
       searching: false,
       searchError: null,
@@ -166,6 +258,12 @@ class MirageEngine {
       engine: "checking",
       nowPlayingOpen: false,
       paletteOpen: false,
+      unavailable: {},
+      radioLoading: false,
+      artistName: "",
+      artistProfile: null,
+      artistTracks: [],
+      artistLoading: false,
     };
 
     this.audio.preload = "auto";
@@ -173,6 +271,9 @@ class MirageEngine {
     audioGraph.setNormalize(config.normalize);
     audioGraph.setEq(config.eq);
     this.bindAudio();
+    this.bindSessionFlush();
+    this.watchOutputDevice();
+    void this.restoreOutputDevice();
     void this.loadEngineInfo();
     void this.refreshSources();
   }
@@ -191,8 +292,70 @@ class MirageEngine {
   getSnapshot = (): MirageState => this.state;
 
   private set(patch: Partial<MirageState>): void {
-    this.state = { ...this.state, ...patch };
+    const before = this.state;
+    this.state = { ...before, ...patch };
+
+    // Anything structural is a session change. Position is deliberately not
+    // in this list: it moves four times a second, and the flush on pause and
+    // on quit is what keeps it current without a write per tick.
+    if (
+      before.queue !== this.state.queue ||
+      before.index !== this.state.index ||
+      before.track !== this.state.track ||
+      before.shuffle !== this.state.shuffle ||
+      before.repeat !== this.state.repeat ||
+      before.source !== this.state.source
+    ) {
+      this.persistSession();
+    } else if (before.playing && !this.state.playing) {
+      this.flushSession();
+    }
+
     for (const listener of this.listeners) listener();
+  }
+
+  /* ----------------------------------------------------------
+     session
+     ---------------------------------------------------------- */
+
+  private sessionSnapshot(): SavedSession {
+    return {
+      queue: this.state.queue,
+      index: this.state.index,
+      position: Math.round(this.running ? this.clock() : this.state.position),
+      source: this.state.source,
+      shuffle: this.state.shuffle,
+      repeat: this.state.repeat,
+      at: Date.now(),
+    };
+  }
+
+  private persistSession(): void {
+    if (this.sessionTimer !== null) window.clearTimeout(this.sessionTimer);
+    this.sessionTimer = window.setTimeout(() => {
+      this.sessionTimer = null;
+      writeJson(SESSION_KEY, this.sessionSnapshot());
+    }, 400);
+  }
+
+  private flushSession(): void {
+    if (this.sessionTimer !== null) {
+      window.clearTimeout(this.sessionTimer);
+      this.sessionTimer = null;
+    }
+    writeJson(SESSION_KEY, this.sessionSnapshot());
+  }
+
+  /**
+   * A window close does not run React cleanup, and a backgrounded app can be
+   * killed without warning, so both get a synchronous flush. `localStorage` is
+   * synchronous by design, which is the one place that is an advantage.
+   */
+  private bindSessionFlush(): void {
+    window.addEventListener("beforeunload", () => this.flushSession());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.flushSession();
+    });
   }
 
   /* ----------------------------------------------------------
@@ -244,11 +407,28 @@ class MirageEngine {
     });
 
     audio.addEventListener("error", () => {
-      // a stream URL that expired mid-track is the common case here; the
-      // queue skips rather than parking on a dead player
       if (audio !== audioGraph.active) return;
-      if (!this.state.track) return;
-      this.set({ playing: false, buffering: false, error: "Playback failed - skipping." });
+      const track = this.state.track;
+      if (!track) return;
+
+      // A CDN URL can die before its stated expiry - a signature check that
+      // starts failing, a regional edge going away. The cache cannot know, so
+      // the first error on a track buys exactly one fresh resolve, resumed at
+      // the playhead. A second error is a real failure and the queue moves on.
+      const key = trackKey(track);
+      if (!this.recovered.has(key)) {
+        this.recovered.add(key);
+        const at = Math.round(this.state.position);
+        this.set({ buffering: true, error: null });
+        void this.load(track, true, at);
+        return;
+      }
+
+      this.set({
+        playing: false,
+        buffering: false,
+        error: `Could not play "${track.title}". Skipping.`,
+      });
       void this.next(true);
     });
   }
@@ -288,14 +468,21 @@ class MirageEngine {
   private staging = "";
 
   private stageNext(next: Track): void {
-    const key = `${next.source}:${next.id}`;
+    const key = trackKey(next);
     if (this.staging === key) return;
     this.staging = key;
 
     void window.mirage
       .stream(next)
       .then(async (reply) => {
-        if ("unplayable" in reply) return;
+        if (this.staging !== key) return;
+        if ("unplayable" in reply) {
+          // learned early, which is the point of preloading: the queue can
+          // skip a dead track without the user ever hearing a gap
+          this.markUnavailable(next, reply.reason);
+          this.staging = "";
+          return;
+        }
         await audioGraph.preload(reply.url, reply.hls);
       })
       .catch(() => {
@@ -307,7 +494,11 @@ class MirageEngine {
     try {
       if (!audioGraph.hasPreloaded) {
         const reply = await window.mirage.stream(next);
-        if (!("unplayable" in reply)) await audioGraph.preload(reply.url, reply.hls);
+        if ("unplayable" in reply) {
+          this.markUnavailable(next, reply.reason);
+          return;
+        }
+        await audioGraph.preload(reply.url, reply.hls);
       }
       const advanced = await audioGraph.crossfadeToNext(seconds);
       if (!advanced) return;
@@ -358,6 +549,9 @@ class MirageEngine {
       (item) => item.id === track.id && item.source === track.source
     );
 
+    // an explicit play is a new intent; a restored position is not
+    this.resumeAt = 0;
+
     this.set({
       queue: nextQueue,
       index: index >= 0 ? index : 0,
@@ -372,23 +566,42 @@ class MirageEngine {
     await this.load(track);
   }
 
-  private async load(track: Track): Promise<void> {
+  private async load(track: Track, fresh = false, at = 0): Promise<void> {
     const token = ++this.loadToken;
+    if (at > 0) this.resumeAt = Math.floor(at);
     try {
-      const reply = await window.mirage.stream(track);
+      const reply = await window.mirage.stream(track, fresh);
       if (token !== this.loadToken) return;
 
-      // A DRM-locked upload will never play on any retry, so it is skipped
-      // rather than reported. A transport error still surfaces, because that
-      // one the user can do something about.
+      // A track that resolved to nothing is deterministic, not transient. It
+      // is recorded once and skipped by the queue from then on, so a Spotify
+      // exclusive cannot cost a resolve every lap.
       if ("unplayable" in reply) {
-        this.set({ error: `${track.title} - ${reply.reason}` });
-        if (this.state.queue.length > 1) await this.next(true);
+        this.markUnavailable(track, reply.reason);
+        this.set({ buffering: false, playing: false });
+        await this.advancePast(track);
         return;
       }
 
       await audioGraph.play(reply.url, this.state.config.crossfade, reply.hls);
       if (token !== this.loadToken) return;
+
+      // A restored queue resumes where it stopped, but only once the new
+      // stream is actually attached - a seek on a detached element is dropped
+      // silently, which is how players "forget" the position on relaunch.
+      if (this.resumeAt > 0) {
+        const target = this.resumeAt;
+        this.resumeAt = 0;
+        const audio = audioGraph.active;
+        if (audio && target < track.durationMs - 3000) {
+          try {
+            audio.currentTime = target / 1000;
+            this.set({ position: target });
+          } catch {
+            // the deck refuses a seek before metadata; the playhead starts at 0
+          }
+        }
+      }
 
       this.set({ playing: true, buffering: false, error: null });
       this.pushRecent(track);
@@ -405,6 +618,59 @@ class MirageEngine {
         error: `Could not play "${track.title}" - ${message}`,
       });
     }
+  }
+
+  /** Record that a track will never play, and say why. */
+  private markUnavailable(track: Track, reason: string): void {
+    const key = trackKey(track);
+    if (this.state.unavailable[key] === reason) return;
+    this.set({ unavailable: { ...this.state.unavailable, [key]: reason } });
+  }
+
+  isUnavailable(track: Track | null | undefined): boolean {
+    if (!track) return false;
+    return Boolean(this.state.unavailable[trackKey(track)]);
+  }
+
+  /** The live playhead in ms, read straight off the active deck. */
+  clock(): number {
+    const audio = audioGraph.active;
+    if (!audio || audio.readyState === 0) return this.state.position;
+    return audio.currentTime * 1000;
+  }
+
+  /** True while audio is actually advancing, so a clock can idle. */
+  get running(): boolean {
+    const audio = audioGraph.active;
+    return Boolean(audio) && !audio.paused && !audio.ended;
+  }
+
+  /** The reason a track will never play, or null. */
+  unavailableReason(track: Track | null | undefined): string | null {
+    if (!track) return null;
+    return this.state.unavailable[trackKey(track)] ?? null;
+  }
+
+  /**
+   * Move on after a track turned out to be unplayable.
+   *
+   * Bounded, because a queue where every entry is unavailable must stop with a
+   * message rather than spin through itself forever.
+   */
+  private async advancePast(track: Track): Promise<void> {
+    const { queue, index } = this.state;
+    for (let step = 1; step <= queue.length; step += 1) {
+      const next = queue[(index + step) % queue.length];
+      if (!next || next.id === track.id) continue;
+      if (this.isUnavailable(next)) continue;
+      await this.play(next, queue);
+      return;
+    }
+    this.set({
+      playing: false,
+      buffering: false,
+      error: "Nothing in this queue can play.",
+    });
   }
 
   async toggle(): Promise<void> {    const { track, playing } = this.state;
@@ -440,23 +706,100 @@ class MirageEngine {
     if (!queue.length) return;
 
     if (this.state.shuffle && queue.length > 1) {
-      let pick = index;
-      for (let attempt = 0; attempt < 8 && pick === index; attempt += 1) {
-        pick = Math.floor(Math.random() * queue.length);
+      // shuffle must not land on a track the resolver already gave up on
+      const playable = queue.filter((track) => !this.isUnavailable(track));
+      if (!playable.length) {
+        this.set({ playing: false, error: "Nothing in this queue can play." });
+        return;
       }
-      await this.play(queue[pick], queue);
+      let pick = this.state.track ?? queue[index];
+      for (let attempt = 0; attempt < 8 && pick === this.state.track; attempt += 1) {
+        pick = playable[Math.floor(Math.random() * playable.length)];
+      }
+      await this.play(pick, queue);
       return;
     }
 
-    const last = index >= queue.length - 1;
-    if (last && auto && repeat === "off") {
+    // walk forward to the next entry that is not known-unavailable
+    for (let offset = 1; offset <= queue.length; offset += 1) {
+      const position = (index + offset) % queue.length;
+      const candidate = queue[position];
+      if (!candidate || this.isUnavailable(candidate)) continue;
+
+      const atEnd = position <= index;
+      if (atEnd && auto && repeat === "off") {
+        await this.continueWithRadio();
+        return;
+      }
+
+      await this.play(candidate, queue);
+      return;
+    }
+
+    this.set({ playing: false, error: "Nothing in this queue can play." });
+  }
+
+  /* ----------------------------------------------------------
+     radio
+     ----------------------------------------------------------
+     A queue that ends is the most common way a music player feels dead: the
+     last track finishes, silence, and the user has to go find something. So
+     the end of the queue pulls the provider's own Up Next list and keeps
+     going. `autoplay` turns it off for people who queued an album.
+     ---------------------------------------------------------- */
+
+  private radioBusy = false;
+
+  private async continueWithRadio(): Promise<void> {
+    if (!this.state.config.autoplay) {
       this.audio.pause();
       this.set({ playing: false, position: 0 });
       return;
     }
+    if (this.radioBusy) return;
 
-    const target = last ? 0 : index + 1;
-    await this.play(queue[target], queue);
+    const seed = this.state.track ?? this.state.queue[this.state.index];
+    if (!seed) return;
+
+    this.radioBusy = true;
+    this.set({ radioLoading: true });
+    try {
+      const exclude = this.state.queue.map((track) => trackKey(track));
+      const picked = await window.mirage.radio(seed, exclude);
+      if (!picked.length) {
+        this.audio.pause();
+        this.set({ playing: false, position: 0 });
+        return;
+      }
+
+      const queue = [...this.state.queue, ...picked];
+      this.set({ queue, radioLoading: false });
+      await this.play(picked[0], queue);
+    } catch {
+      this.audio.pause();
+      this.set({ playing: false, radioLoading: false });
+    } finally {
+      this.radioBusy = false;
+    }
+  }
+
+  /** Pull radio in by hand - the "keep it going" action on the queue panel. */
+  async extendWithRadio(): Promise<void> {
+    const seed = this.state.track ?? this.state.queue[this.state.index];
+    if (!seed || this.radioBusy) return;
+
+    this.radioBusy = true;
+    this.set({ radioLoading: true });
+    try {
+      const exclude = this.state.queue.map((track) => trackKey(track));
+      const picked = await window.mirage.radio(seed, exclude);
+      if (picked.length) this.set({ queue: [...this.state.queue, ...picked] });
+    } catch {
+      // a failed radio is not worth a toast; the queue simply did not grow
+    } finally {
+      this.radioBusy = false;
+      this.set({ radioLoading: false });
+    }
   }
 
   async prev(): Promise<void> {
@@ -491,6 +834,84 @@ class MirageEngine {
     const track = tracks[index];
     if (!track) return;
     await this.play(track, tracks);
+  }
+
+  /**
+   * Insert a track directly after the current one.
+   *
+   * The entry is moved rather than duplicated, so "play next" on something
+   * already sitting at the bottom of the queue does not leave two copies of
+   * it behind.
+   */
+  playNext(track: Track): void {
+    const { queue, track: current } = this.state;
+    if (!current) {
+      void this.play(track, [track]);
+      return;
+    }
+
+    const rest = queue.filter(
+      (item) => !(item.id === track.id && item.source === track.source)
+    );
+    const at = rest.findIndex(
+      (item) => item.id === current.id && item.source === current.source
+    );
+    const next = [...rest];
+    next.splice(at >= 0 ? at + 1 : next.length, 0, track);
+
+    this.set({
+      queue: next,
+      index: next.findIndex(
+        (item) => item.id === current.id && item.source === current.source
+      ),
+    });
+  }
+
+  /** Reorder the queue by drag. The cursor follows the playing track. */
+  moveInQueue(from: number, to: number): void {
+    const { queue, track } = this.state;
+    if (from === to) return;
+    if (from < 0 || to < 0 || from >= queue.length || to >= queue.length) return;
+
+    const next = [...queue];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+
+    this.set({
+      queue: next,
+      index: track
+        ? next.findIndex((entry) => entry.id === track.id && entry.source === track.source)
+        : this.state.index,
+    });
+  }
+
+  /** Drop one entry from the queue. Removing what is playing advances. */
+  removeFromQueue(at: number): void {
+    const { queue, track, index } = this.state;
+    if (at < 0 || at >= queue.length) return;
+
+    const item = queue[at];
+    const removingCurrent = Boolean(
+      track && item.id === track.id && item.source === track.source
+    );
+    const next = queue.filter((_, position) => position !== at);
+
+    if (removingCurrent) {
+      this.set({ queue: next, index: Math.min(index, next.length - 1) });
+      if (next.length) void this.play(next[Math.min(index, next.length - 1)], next);
+      else {
+        this.audio.pause();
+        this.set({ track: null, playing: false, position: 0, duration: 0 });
+      }
+      return;
+    }
+
+    this.set({
+      queue: next,
+      index: track
+        ? next.findIndex((entry) => entry.id === track.id && entry.source === track.source)
+        : -1,
+    });
   }
 
   seek(ms: number): void {
@@ -535,6 +956,24 @@ class MirageEngine {
     this.persistConfig();
   }
 
+  setAutoplay(enabled: boolean): void {
+    this.set({ config: { ...this.state.config, autoplay: enabled } });
+    this.persistConfig();
+  }
+
+  /**
+   * Apply a named curve. The bank is a workshop; a profile is a starting
+   * position, and touching any slider afterwards simply makes it custom.
+   */
+  setEqProfile(id: string): void {
+    const profile = profileById(id);
+    if (!profile) return;
+    const eq = [...profile.gains];
+    audioGraph.setEq(eq);
+    this.set({ config: { ...this.state.config, eq } });
+    this.persistConfig();
+  }
+
   setEqBand(index: number, gainDb: number): void {
     const eq = [...this.state.config.eq];
     eq[index] = clamp(Math.round(gainDb), -12, 12);
@@ -557,6 +996,55 @@ class MirageEngine {
       this.persistConfig();
     }
     return ok;
+  }
+
+  /**
+   * Re-open the saved output on launch, and survive the DAC being gone.
+   *
+   * `setSinkId` rejects when the device id no longer exists, which is the
+   * normal case for a headphone amp that was unplugged between sessions. The
+   * fallback is the system default rather than silence, and the reason is
+   * stated once so the change is not a mystery.
+   */
+  private async restoreOutputDevice(): Promise<void> {
+    const wanted = this.state.config.outputDevice;
+    if (!wanted) return;
+
+    if (await audioGraph.setOutputDevice(wanted)) return;
+
+    await audioGraph.setOutputDevice("");
+    this.set({
+      config: { ...this.state.config, outputDevice: "" },
+      error: "Saved output device is gone. Playing through the system default.",
+    });
+    this.persistConfig();
+  }
+
+  /** Watch for a device disappearing while the app is open. */
+  private watchOutputDevice(): void {
+    const media = navigator.mediaDevices;
+    if (!media?.addEventListener) return;
+
+    media.addEventListener("devicechange", () => {
+      const wanted = this.state.config.outputDevice;
+      if (!wanted) return;
+      void media
+        .enumerateDevices()
+        .then((list) => {
+          const exists = list.some(
+            (device) => device.kind === "audiooutput" && device.deviceId === wanted
+          );
+          if (exists) return;
+          void audioGraph.setOutputDevice("").then(() => {
+            this.set({
+              config: { ...this.state.config, outputDevice: "" },
+              error: "Output device disconnected. Switched to the system default.",
+            });
+            this.persistConfig();
+          });
+        })
+        .catch(() => undefined);
+    });
   }
 
   toggleShuffle(): void {
@@ -690,9 +1178,18 @@ class MirageEngine {
     const { queue, index, repeat, shuffle } = this.state;
     if (!queue.length || index < 0) return null;
     if (shuffle) return null;
-    const last = index >= queue.length - 1;
-    if (last && repeat === "off") return null;
-    return queue[last ? 0 : index + 1] || null;
+
+    // skip past anything the resolver has already given up on, so the preload
+    // is spent on a track that will actually play
+    for (let offset = 1; offset < queue.length; offset += 1) {
+      const position = index + offset;
+      const wraps = position >= queue.length;
+      if (wraps && repeat === "off") return null;
+
+      const candidate = queue[position % queue.length];
+      if (candidate && !this.isUnavailable(candidate)) return candidate;
+    }
+    return null;
   }
 
   /* ----------------------------------------------------------
@@ -817,6 +1314,70 @@ class MirageEngine {
 
   setView(view: ViewId): void {
     this.set({ view });
+  }
+
+  /* ----------------------------------------------------------
+     artist
+     ----------------------------------------------------------
+     An artist page is two requests: a portrait plus discography, and the
+     artist's tracks from whichever provider is selected. They are fired in
+     parallel and each lands on its own, because the portrait is a 5 ms CDN
+     hit and the tracks are a search.
+     ---------------------------------------------------------- */
+
+  private artistToken = 0;
+
+  async openArtist(name: string): Promise<void> {
+    const clean = name.trim();
+    if (!clean) return;
+
+    const token = ++this.artistToken;
+    this.set({
+      view: "artist",
+      artistName: clean,
+      artistProfile: null,
+      artistTracks: [],
+      artistLoading: true,
+      query: clean,
+    });
+
+    void window.mirage
+      .artist(clean)
+      .then((profile) => {
+        if (token !== this.artistToken) return;
+        this.set({ artistProfile: profile });
+      })
+      .catch(() => {
+        if (token !== this.artistToken) return;
+        this.set({ artistProfile: { name: clean, photo: null, albums: [], fans: 0 } });
+      });
+
+    try {
+      const source = this.state.source === "local" ? "ytmusic" : this.state.source;
+      const tracks = await window.mirage.search(clean, 40, source);
+      if (token !== this.artistToken) return;
+
+      // keep the ones where the artist is actually credited; a search for
+      // "Flume" otherwise returns a dozen songs that merely mention him
+      const wanted = clean.toLowerCase();
+      const credited = tracks.filter((track) =>
+        track.artists.some((artist) => artist.toLowerCase().includes(wanted))
+      );
+
+      this.set({
+        artistTracks: credited.length >= 3 ? credited : tracks,
+        artistLoading: false,
+      });
+      void this.hydrateArt(credited.length >= 3 ? credited : tracks, "grid");
+    } catch {
+      if (token !== this.artistToken) return;
+      this.set({ artistLoading: false });
+    }
+  }
+
+  /** Re-read the artist page against a different provider. */
+  async refreshArtist(): Promise<void> {
+    if (this.state.artistName) await this.openArtist(this.state.artistName);
   }
 
   setConfig(patch: Partial<Config>): void {

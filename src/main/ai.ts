@@ -42,11 +42,37 @@ export interface ChatReply {
   usage?: { prompt: number; completion: number };
 }
 
+/**
+ * Resolve a chat-completions URL from whatever the user pasted.
+ *
+ * This used to append `/v1/chat/completions` to anything that did not end in
+ * `/vN`, which broke every base that already carries its own path. Google's
+ * OpenAI-compatible layer lives at `/v1beta/openai`, so a valid AI Studio key
+ * produced `/v1beta/openai/v1/chat/completions` and a bare 404 - the key was
+ * never the problem.
+ *
+ * A base URL is one of three shapes: a full endpoint, a version root, or a
+ * host. Each gets the smallest suffix that makes it complete.
+ */
 function endpoint(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
   if (!trimmed) throw new Error("No API base URL set");
+
+  // already a full endpoint
   if (/\/chat\/completions$/.test(trimmed)) return trimmed;
-  if (/\/v\d+$/.test(trimmed)) return `${trimmed}/chat/completions`;
+
+  // an OpenAI-compatibility prefix that is not versioned by the caller:
+  // Google (`/v1beta/openai`), Fireworks (`/inference/v1`), Groq
+  // (`/openai/v1`). These all take `/chat/completions` directly.
+  if (/\/(openai|inference)(\/v\d+(beta\d*)?)?$/i.test(trimmed)) {
+    return `${trimmed}/chat/completions`;
+  }
+
+  // a version root, with or without a beta suffix
+  if (/\/v\d+(beta\d*|alpha\d*)?$/i.test(trimmed)) {
+    return `${trimmed}/chat/completions`;
+  }
+
   return `${trimmed}/v1/chat/completions`;
 }
 
@@ -106,9 +132,15 @@ export async function chat(request: ChatRequest): Promise<ChatReply> {
     }
 
     if (!response.ok) {
-      throw new Error(
-        payload.error?.message || `Provider responded ${response.status}`
-      );
+      // A 404 is almost always a wrong base URL rather than a wrong key, and
+      // "Provider responded 404" tells the user nothing. Name the route that
+      // was actually hit so the fix is visible.
+      const detail =
+        payload.error?.message ||
+        (response.status === 404
+          ? `No endpoint at ${new URL(endpoint(request.baseUrl)).pathname}. Check the base URL.`
+          : `Provider responded ${response.status}`);
+      throw new Error(detail);
     }
 
     const message = payload.choices?.[0]?.message;

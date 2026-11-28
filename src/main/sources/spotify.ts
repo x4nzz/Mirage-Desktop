@@ -1,5 +1,7 @@
 import { BrowserWindow, session } from "electron";
 import type { SpotifyPlaylist, StreamResult, Track } from "../../shared/types";
+import { strictRank } from "../match";
+import { UnplayableError } from "./errors";
 import { resolveStream as resolveYouTube, search as searchYouTube } from "./ytmusic";
 
 /**
@@ -187,41 +189,6 @@ function normalise(value: string): string {
 }
 
 /**
- * How much a YouTube result looks like the Spotify track it is standing in for.
- *
- * Title has to be there at all - a cover with the right title but the wrong
- * artist still plays the right song, and that is better than nothing. Duration
- * is the tiebreaker that separates a studio cut from a live album, because the
- * two share a title and an artist.
- */
-function score(candidate: Track, target: Track): number {
-  const a = normalise(candidate.title);
-  const b = normalise(target.title);
-  if (!a || !b) return 0;
-
-  let value = 0;
-  if (a === b) value += 0.6;
-  else if (a.includes(b) || b.includes(a)) value += 0.4;
-  else {
-    const shared = b.split(" ").filter((word) => word.length > 2 && a.includes(word));
-    const ratio = shared.length / Math.max(1, b.split(" ").length);
-    if (ratio < 0.5) return 0;
-    value += ratio * 0.3;
-  }
-
-  const wanted = target.artists.map(normalise).filter(Boolean);
-  const haystack = [candidate.title, ...candidate.artists].map(normalise).join(" ");
-  if (wanted.some((artist) => haystack.includes(artist))) value += 0.3;
-
-  const delta = Math.abs(candidate.durationMs - target.durationMs);
-  if (delta < 3_000) value += 0.1;
-  else if (delta < 8_000) value += 0.05;
-  else if (delta > 45_000) value -= 0.15;
-
-  return value;
-}
-
-/**
  * Find the recording on YouTube Music.
  *
  * The search is deliberately one query with the artist included rather than a
@@ -235,24 +202,41 @@ async function match(track: Track): Promise<Track> {
   }
 
   const query = [track.title, track.artists[0]].filter(Boolean).join(" ");
-  const results = await searchYouTube(query, 8);
-  if (!results.length) throw new Error("No YouTube match for this track.");
-
-  let best = results[0];
-  let bestScore = -1;
-  for (const candidate of results) {
-    const value = score(candidate, track);
-    if (value > bestScore) {
-      bestScore = value;
-      best = candidate;
-    }
+  const results = await searchYouTube(query, 10);
+  if (!results.length) {
+    throw new UnplayableError(track.id, "Not on YouTube Music.");
   }
 
-  // below this the "match" is a different song; better to fail than to play it
-  if (bestScore < 0.45) throw new Error("No close YouTube match for this track.");
+  // Strict, not fuzzy. A Spotify exclusive that only exists as a karaoke
+  // upload has a *very* high similarity score, which is exactly why the loose
+  // matcher played it. This one checks length and version markers and would
+  // rather report the track unavailable than substitute a different recording.
+  const ranked = strictRank(
+    {
+      title: track.title,
+      artists: track.artists,
+      durationMs: track.durationMs || undefined,
+    },
+    results.map((candidate) => ({
+      title: candidate.title,
+      artist: candidate.artists[0] || "",
+      durationMs: candidate.durationMs || undefined,
+      track: candidate,
+    }))
+  );
 
-  matches.set(track.id, best.id);
-  return best;
+  const winner = ranked[0];
+  if (!winner || winner.rejected) {
+    throw new UnplayableError(
+      track.id,
+      winner?.rejected
+        ? `Not on YouTube Music - ${winner.rejected}.`
+        : "Not on YouTube Music."
+    );
+  }
+
+  matches.set(track.id, winner.candidate.track.id);
+  return winner.candidate.track;
 }
 
 /* ----------------------------------------------------------

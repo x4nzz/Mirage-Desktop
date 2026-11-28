@@ -13,7 +13,10 @@ export function TitleBar(): JSX.Element {
 
   return (
     <header className="titlebar">
-      <div className="titlebar-drag">
+      <div
+        className="titlebar-drag"
+        onDoubleClick={() => window.mirage.maximize()}
+      >
         <div className="titlebar-brand">
           <span className="brand-mark" />
           <span className="brand-word">Mirage</span>

@@ -1,10 +1,12 @@
 import { app } from "electron";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import { Worker } from "node:worker_threads";
 import type { LocalLibraryState, StreamResult, Track } from "../../shared/types";
 import { readTags } from "../tags";
+import type { ScanItem } from "../scan-worker";
 
 /**
  * Local files.
@@ -120,6 +122,106 @@ function titleFromPath(file: string): string {
   return basename(file, extname(file)).replace(/_/g, " ").trim();
 }
 
+/* ----------------------------------------------------------
+   tag cache
+   ----------------------------------------------------------
+   A rescan of a folder that has not changed should cost one `stat` per file.
+   The cache is keyed by path and invalidated by size and mtime, which is the
+   cheapest pair of facts that changes when a file is re-tagged or replaced.
+*/
+
+interface TagEntry {
+  size: number;
+  mtime: number;
+  title: string;
+  artist: string;
+  album: string;
+  durationMs: number;
+  artUrl: string;
+  hasPicture: boolean;
+}
+
+let tagCache: Record<string, TagEntry> | null = null;
+let tagWriteTimer: NodeJS.Timeout | null = null;
+
+function tagCachePath(): string {
+  return join(app.getPath("userData"), "local-tags.json");
+}
+
+async function loadTagCache(): Promise<Record<string, TagEntry>> {
+  if (tagCache) return tagCache;
+  try {
+    const raw = await readFile(tagCachePath(), "utf8");
+    const parsed = JSON.parse(raw) as Record<string, TagEntry>;
+    tagCache = parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    tagCache = {};
+  }
+  return tagCache;
+}
+
+function persistTagCache(): void {
+  if (tagWriteTimer) return;
+  tagWriteTimer = setTimeout(() => {
+    tagWriteTimer = null;
+    if (!tagCache) return;
+    void writeFile(tagCachePath(), JSON.stringify(tagCache), "utf8").catch(() => undefined);
+  }, 800);
+}
+
+/** Run the tag reader on a worker; fall back inline if the worker cannot load. */
+async function scanOnWorker(files: string[]): Promise<ScanItem[]> {
+  const out: ScanItem[] = [];
+  const entry = join(__dirname, "scan.js");
+
+  const run = (): Promise<ScanItem[]> =>
+    new Promise((resolve, reject) => {
+      const worker = new Worker(entry);
+      const timer = setTimeout(() => {
+        void worker.terminate();
+        reject(new Error("tag scan timed out"));
+      }, 120_000);
+
+      worker.on("message", (message: { type: string; items?: ScanItem[]; message?: string }) => {
+        if (message.type === "batch" && message.items) out.push(...message.items);
+        if (message.type === "error") {
+          clearTimeout(timer);
+          void worker.terminate();
+          reject(new Error(message.message || "scan failed"));
+        }
+        if (message.type === "done") {
+          clearTimeout(timer);
+          void worker.terminate();
+          resolve(out);
+        }
+      });
+      worker.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      worker.postMessage({ files, coversDir: coverDir() });
+    });
+
+  try {
+    return await run();
+  } catch {
+    // a dev build without the worker chunk: read inline rather than fail
+    for (const file of files) {
+      const tags = await readTags(file);
+      out.push({
+        file,
+        title: tags.title || titleFromPath(file),
+        artist: tags.artist || basename(join(file, "..")),
+        album: tags.album || "",
+        durationMs: tags.durationMs || 0,
+        artUrl: tags.picture ? await coverFor(hash(file), tags.picture) : "",
+        hasPicture: Boolean(tags.picture),
+      });
+    }
+    return out;
+  }
+}
+
 export async function scanFolder(folder: string): Promise<LocalLibraryState> {
   await load();
   if (scanning) return state();
@@ -127,27 +229,60 @@ export async function scanFolder(folder: string): Promise<LocalLibraryState> {
   scanning = true;
   try {
     const files = await walk(folder);
+    const cache = await loadTagCache();
+    const seen = new Set(files);
+    const stale: string[] = [];
+
+    // Drop entries for files that are gone, so a moved album does not keep
+    // resurrecting in the cache file forever.
+    for (const key of Object.keys(cache)) {
+      if (!seen.has(key)) delete cache[key];
+    }
+
+    for (const file of files) {
+      try {
+        const info = await stat(file);
+        const hit = cache[file];
+        if (!hit || hit.size !== info.size || hit.mtime !== info.mtimeMs) stale.push(file);
+      } catch {
+        // a file that vanished between walk and stat is simply not indexed
+      }
+    }
+
+    const scanned = stale.length ? await scanOnWorker(stale) : [];
+    for (const item of scanned) {
+      const info = await stat(item.file).catch(() => null);
+      if (!info) continue;
+      cache[item.file] = {
+        size: info.size,
+        mtime: info.mtimeMs,
+        title: item.title,
+        artist: item.artist,
+        album: item.album,
+        durationMs: item.durationMs,
+        artUrl: item.artUrl,
+        hasPicture: item.hasPicture,
+      };
+    }
+    persistTagCache();
+
     const tracks: Track[] = [];
     paths.clear();
 
     for (const file of files) {
+      const entry = cache[file];
+      if (!entry) continue;
       const id = hash(file);
-      const tags = await readTags(file);
-      const fallbackTitle = titleFromPath(file);
-      const folderName = basename(join(file, ".."));
-
-      const track: Track = {
+      tracks.push({
         id,
         source: "local",
-        title: tags.title || fallbackTitle,
-        artists: [tags.artist || folderName].filter(Boolean),
-        album: tags.album,
-        durationMs: tags.durationMs || 0,
-        artUrl: tags.picture ? await coverFor(id, tags.picture) : "",
+        title: entry.title || titleFromPath(file),
+        artists: [entry.artist].filter(Boolean),
+        album: entry.album || undefined,
+        durationMs: entry.durationMs || 0,
+        artUrl: entry.artUrl || "",
         url: file,
-      };
-
-      tracks.push(track);
+      });
       paths.set(id, file);
     }
 

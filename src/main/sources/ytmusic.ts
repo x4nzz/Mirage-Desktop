@@ -1,7 +1,19 @@
 import type { StreamResult, Track } from "../../shared/types";
 import { runYtDlp } from "../ytdlp";
+import * as innertube from "./innertube";
 
 export type { StreamResult, Track };
+
+/**
+ * YouTube Music.
+ *
+ * Two engines, one interface. InnerTube answers in-process and is used for
+ * everything it can handle, because a spawn costs more than a round trip.
+ * yt-dlp is the fallback and stays the authority: it has a wider client
+ * ladder, a fresher extractor, and it is the thing that still works on the
+ * week YouTube breaks the library. When InnerTube starts failing, the circuit
+ * breaker in that module parks it and every call lands here instead.
+ */
 
 interface FlatEntry {
   id?: string;
@@ -19,7 +31,6 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 function artFor(entry: FlatEntry, id: string): string {
   const thumbs = entry.thumbnails || [];
   if (thumbs.length) {
-    // widest available, but 544 is plenty for a 200px card
     const sorted = [...thumbs].sort((a, b) => (b.width || 0) - (a.width || 0));
     const pick = sorted.find((t) => (t.width || 0) >= 300) || sorted[0];
     if (pick?.url) return pick.url;
@@ -55,9 +66,16 @@ function toTrack(entry: FlatEntry): Track | null {
   };
 }
 
+/* ----------------------------------------------------------
+   search
+   ---------------------------------------------------------- */
+
 export async function search(query: string, limit = 24): Promise<Track[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
+
+  const fast = await innertube.search(trimmed, limit);
+  if (fast.length) return fast;
 
   const out = await runYtDlp(
     [
@@ -68,7 +86,7 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
     ],
     // search is metadata only - flat-playlist never touches a player, so one
     // client is enough and the ladder would just be three extra spawns
-    { timeoutMs: 25_000, youtube: true, client: "android_vr" }
+    { timeoutMs: 25_000, youtube: true, client: "visionos" }
   );
 
   const payload = JSON.parse(out) as { entries?: FlatEntry[] };
@@ -85,6 +103,10 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
   return tracks;
 }
 
+/* ----------------------------------------------------------
+   resolve
+   ---------------------------------------------------------- */
+
 /**
  * Stream URLs are bound to the client that asked for them and die after a
  * few hours. Caching them per video id for four hours turns a queue of 40
@@ -97,25 +119,39 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
   const cached = streamCache.get(track.id);
   if (cached && cached.expiresAt > Date.now()) return cached;
 
-  const out = await runYtDlp(
-    [
-      "-f",
-      "251/140/bestaudio[acodec=opus]/bestaudio/best",
-      "-g",
-      "--no-playlist",
-      track.url,
-    ],
-    { timeoutMs: 25_000, youtube: true }
-  );
+  let result: StreamResult | null = null;
 
-  const url = out
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line.startsWith("http"));
+  try {
+    result = await innertube.resolve(track.id);
+  } catch (error) {
+    // InnerTube threw, or its breaker is open. yt-dlp is the answer to both,
+    // and its own client ladder is what makes it worth the spawn.
+    console.log(
+      `[ytmusic] innertube miss for ${track.id}: ${String(error).slice(0, 120)}`
+    );
+  }
 
-  if (!url) throw new Error("no stream URL returned");
+  if (!result) {
+    const out = await runYtDlp(
+      [
+        "-f",
+        "251/140/bestaudio[acodec=opus]/bestaudio/best",
+        "-g",
+        "--no-playlist",
+        track.url,
+      ],
+      { timeoutMs: 25_000, youtube: true }
+    );
 
-  const result: StreamResult = { url, expiresAt: Date.now() + STREAM_TTL };
+    const url = out
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.startsWith("http"));
+
+    if (!url) throw new Error("no stream URL returned");
+    result = { url, expiresAt: Date.now() + STREAM_TTL };
+  }
+
   streamCache.set(track.id, result);
 
   // bounded cache - a long session should not hold every URL forever
@@ -125,4 +161,51 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
   }
 
   return result;
+}
+
+/* ----------------------------------------------------------
+   radio
+   ---------------------------------------------------------- */
+
+/**
+ * The "Up Next" feed for a track, used when the queue runs dry.
+ *
+ * It comes from the music catalogue rather than a text search, so the
+ * suggestions are the ones the real app would have autoplayed - related by
+ * listening behaviour, not by the artist's name appearing in a title.
+ */
+export async function radio(track: Track, limit = 12): Promise<Track[]> {
+  const fast = await innertube.upNext(track.id, limit);
+  if (fast.length) return fast;
+
+  // yt-dlp has no radio extractor for a bare video, so the fallback is a
+  // mix playlist, which is the closest thing it exposes
+  try {
+    const out = await runYtDlp(
+      [
+        `https://www.youtube.com/watch?v=${track.id}&list=RD${track.id}`,
+        "--flat-playlist",
+        "--dump-single-json",
+        "--skip-download",
+        "--playlist-end",
+        String(limit),
+      ],
+      { timeoutMs: 25_000, youtube: true, client: "visionos" }
+    );
+
+    const payload = JSON.parse(out) as { entries?: FlatEntry[] };
+    const seen = new Set<string>([track.id]);
+    const tracks: Track[] = [];
+
+    for (const entry of payload.entries || []) {
+      const next = toTrack(entry);
+      if (!next || seen.has(next.id)) continue;
+      seen.add(next.id);
+      tracks.push(next);
+      if (tracks.length >= limit) break;
+    }
+    return tracks;
+  } catch {
+    return [];
+  }
 }

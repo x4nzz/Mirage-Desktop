@@ -9,10 +9,12 @@ import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { Palette } from "./components/Palette";
+import { ContextMenu } from "./components/ContextMenu";
 import { DjOrb } from "./components/DjOrb";
 import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
 import { Search } from "./views/Search";
+import { Artist } from "./views/Artist";
 import { Library } from "./views/Library";
 import { Settings } from "./views/Settings";
 
@@ -126,6 +128,8 @@ export function App(): JSX.Element {
       <Home />
     ) : s.view === "search" ? (
       <Search />
+    ) : s.view === "artist" ? (
+      <Artist />
     ) : s.view === "library" ? (
       <Library />
     ) : (
@@ -149,6 +153,7 @@ export function App(): JSX.Element {
 
       <NowPlaying />
       <Palette />
+      <ContextMenu />
       <DjOrb />
 
       {s.error && (

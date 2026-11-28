@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import type { AccountState, ArtCacheStats, RpcConfig } from "../../../shared/types";
+import type { AccountState, ArtCacheStats, EngineHealth, RpcConfig } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { dj } from "../lib/dj";
+import { EQ_PROFILES, matchProfile } from "../lib/eq";
 import { rpc } from "../lib/rpc";
 import { THEMES } from "../lib/themes";
 import { useDj } from "../lib/useDj";
 import { useMirage } from "../lib/useMirage";
 import { useRpc } from "../lib/useRpc";
 import { IconRefresh } from "../components/Icons";
+import { KeyField } from "../components/KeyField";
 
 /** Short labels for the ten bands, so the sliders fit on one line. */
 const EQ_LABELS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
@@ -31,7 +33,7 @@ export function Settings(): JSX.Element {
   const setRpc = (patch: Partial<RpcConfig>) => rpc.setConfig(patch);
   const [cache, setCache] = useState<ArtCacheStats | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [health, setHealth] = useState<{ version: string; ageDays: number } | null>(null);
+  const [health, setHealth] = useState<EngineHealth | null>(null);
   const [repairing, setRepairing] = useState(false);
   const [accounts, setAccounts] = useState<AccountState[]>([]);
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -102,19 +104,21 @@ export function Settings(): JSX.Element {
                 onClick={() => engine.setConfig({ theme: theme.id })}
                 aria-pressed={active}
               >
-                <span className="theme-preview" aria-hidden>
-                  <span
-                    className="theme-preview-ground"
-                    style={{ background: theme.swatch[0] }}
-                  />
-                  <span
-                    className="theme-preview-pane"
-                    style={{ background: theme.swatch[1] }}
-                  />
-                  <span
-                    className="theme-preview-type"
-                    style={{ background: theme.swatch[2] }}
-                  />
+                <span
+                  className="theme-preview"
+                  aria-hidden
+                  style={{
+                    background: theme.swatch[0],
+                    ["--sw-ground" as string]: theme.swatch[0],
+                    ["--sw-pane" as string]: theme.swatch[1],
+                    ["--sw-type" as string]: theme.swatch[2],
+                  }}
+                >
+                  <span className="theme-preview-rail" />
+                  <span className="theme-preview-title" />
+                  <span className="theme-preview-line" />
+                  <span className="theme-preview-line is-short" />
+                  <span className="theme-preview-pill" />
                 </span>
                 <span className="theme-name">{theme.name}</span>
                 <span className="theme-note">{theme.note}</span>
@@ -198,6 +202,17 @@ export function Settings(): JSX.Element {
                       health.ageDays >= 0 ? ` · ${health.ageDays} days old` : ""
                     }. Refreshes itself every five days.`
                   : "Checking…"}
+            </span>
+            <span className="field-hint block">
+              {health
+                ? health.innertube?.ok
+                  ? `InnerTube live, JS runtime ${health.jsRuntime || "system"}.`
+                  : health.innertube
+                    ? `InnerTube paused ${Math.ceil(
+                        health.innertube.backoffMs / 60000
+                      )} min, resolving through yt-dlp.`
+                    : ""
+                : ""}
             </span>
           </div>
           <button
@@ -329,20 +344,16 @@ export function Settings(): JSX.Element {
           only to the base URL below.
         </p>
 
-        <div className="field">
-          <div className="field-head">
-            <span className="field-label">API key</span>
-            <span className="field-hint">Leave empty for a local server.</span>
-          </div>
-          <input
-            className="text-field"
-            type="password"
-            value={d.config.apiKey}
-            placeholder="sk-…"
-            onChange={(event) => dj.setConfig({ apiKey: event.target.value })}
-            spellCheck={false}
-          />
-        </div>
+        <KeyField
+          slot="ai"
+          label="API key"
+          placeholder="sk-…"
+          hint="Leave empty for a local server."
+          stored={d.keys.ai}
+          encrypted={d.keys.encrypted}
+          onSave={(value) => dj.saveKey("ai", value)}
+          onClear={() => dj.clearKey("ai")}
+        />
 
         <div className="provider-strip">
           <span className={`provider-dot${d.config.provider ? " is-live" : ""}`} aria-hidden />
@@ -350,9 +361,7 @@ export function Settings(): JSX.Element {
           {provider.id === "custom" ? (
             <span className="provider-note">No match - using the URL as typed</span>
           ) : (
-            <span className="provider-note">
-              Detected from your {d.config.apiKey.trim() ? "key" : "endpoint"}
-            </span>
+            <span className="provider-note">Detected from your endpoint</span>
           )}
           <button
             className="provider-apply"
@@ -448,20 +457,16 @@ export function Settings(): JSX.Element {
           </button>
         </div>
 
-        <div className="field">
-          <div className="field-head">
-            <span className="field-label">ElevenLabs key</span>
-            <span className="field-hint">Only used for voice.</span>
-          </div>
-          <input
-            className="text-field"
-            type="password"
-            value={d.config.elevenKey}
-            placeholder="xi-…"
-            onChange={(event) => dj.setConfig({ elevenKey: event.target.value })}
-            spellCheck={false}
-          />
-        </div>
+        <KeyField
+          slot="eleven"
+          label="ElevenLabs key"
+          placeholder="xi-…"
+          hint="Only used for voice."
+          stored={d.keys.eleven}
+          encrypted={d.keys.encrypted}
+          onSave={(value) => dj.saveKey("eleven", value)}
+          onClear={() => dj.clearKey("eleven")}
+        />
 
         <div className="field">
           <div className="field-head">
@@ -555,11 +560,51 @@ export function Settings(): JSX.Element {
           </button>
         </div>
 
+        <div className="row-field">
+          <div>
+            <span className="field-label">Keep playing</span>
+            <span className="field-hint block">
+              At the end of the queue, pull the provider's own Up Next list and
+              keep going. Off for an album, on for a station.
+            </span>
+          </div>
+          <button
+            className={`switch${config.autoplay ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={config.autoplay}
+            onClick={() => engine.setAutoplay(!config.autoplay)}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
         <div className="field">
           <div className="field-head">
             <span className="field-label">Equalizer</span>
-            <span className="field-hint">10 bands, ±12 dB</span>
+            <span className="field-hint">
+              {matchProfile(config.eq)?.label ?? "Custom"} · 10 bands, ±12 dB
+            </span>
           </div>
+
+          <div className="eq-profiles" role="group" aria-label="Equalizer profile">
+            {EQ_PROFILES.map((profile) => {
+              const active = matchProfile(config.eq)?.id === profile.id;
+              return (
+                <button
+                  key={profile.id}
+                  type="button"
+                  className={`eq-profile${active ? " is-active" : ""}`}
+                  aria-pressed={active}
+                  title={profile.note}
+                  onClick={() => engine.setEqProfile(profile.id)}
+                >
+                  {profile.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="eq-bank">
             {EQ_LABELS.map((label, index) => (
               <label className="eq-band" key={label}>
@@ -581,7 +626,7 @@ export function Settings(): JSX.Element {
           </div>
           <div className="eq-foot">
             <span className="field-hint">
-              {config.eq.every((gain) => gain === 0) ? "Flat" : "Custom"}
+              {matchProfile(config.eq)?.note ?? "Custom curve."}
             </span>
             <button className="link-button" type="button" onClick={() => engine.resetEq()}>
               Reset
@@ -612,18 +657,19 @@ export function Settings(): JSX.Element {
       <section className="panel">
         <h2 className="panel-title">Discord presence</h2>
         <p className="field-hint block panel-note">
-          Mirage speaks the Discord IPC protocol directly - no library, no
-          login. Make an application at discord.com/developers, then paste its
-          Application ID here.
+          Mirage speaks the Discord IPC protocol directly. No library, no
+          login, no setup.
         </p>
 
         <div className="row-field">
           <div>
             <span className="field-label">Show what I'm playing</span>
             <span className="field-hint block">
-              {rpcStatus.connected
-                ? "Connected to Discord."
-                : rpcStatus.detail || "Off."}
+              {rpcCfg.enabled
+                ? rpcStatus.connected
+                  ? "Connected. The card appears the moment a track starts."
+                  : rpcStatus.detail || "Waiting for Discord."
+                : "Off."}
             </span>
           </div>
           <button
@@ -637,18 +683,22 @@ export function Settings(): JSX.Element {
           </button>
         </div>
 
-        <div className="field">
-          <div className="field-head">
-            <span className="field-label">Application ID</span>
+        <details className="disclosure">
+          <summary className="disclosure-summary">Custom application</summary>
+          <div className="field">
+            <div className="field-head">
+              <span className="field-label">Application ID</span>
+              <span className="field-hint">blank uses the built-in one</span>
+            </div>
+            <input
+              className="text-field"
+              value={rpcCfg.clientId}
+              placeholder="built-in"
+              onChange={(event) => setRpc({ clientId: event.target.value })}
+              spellCheck={false}
+            />
           </div>
-          <input
-            className="text-field"
-            value={rpcCfg.clientId}
-            placeholder="123456789012345678"
-            onChange={(event) => setRpc({ clientId: event.target.value })}
-            spellCheck={false}
-          />
-        </div>
+        </details>
 
         <div className="field">
           <div className="field-head">

@@ -1,7 +1,7 @@
 import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Track } from "../shared/types";
+import type { ArtistAlbum, ArtistProfile, Track } from "../shared/types";
 import { cacheArt } from "./artcache";
 import { getJson, settle } from "./net";
 import { scoreMatch } from "./match";
@@ -345,4 +345,125 @@ export async function resolveArtworkBatch(
     Array.from({ length: Math.min(concurrency, tracks.length) }, worker)
   );
   return out;
+}
+
+/* ----------------------------------------------------------
+   artist profiles
+   ----------------------------------------------------------
+   An artist page needs a portrait, and a portrait is the one thing a track
+   search cannot give you: every result is a cover. Deezer's artist endpoint
+   carries `picture_xl` (1000px) and a discography, which is enough for the
+   hero without another provider.
+
+   The name is matched strictly. `search/artist?q=flume` returns Flume first
+   and a dozen tribute acts after it; taking result zero is right almost every
+   time and taking the best-scoring one is right the rest of the time.
+   ---------------------------------------------------------- */
+
+interface DeezerArtist {
+  id?: number;
+  name?: string;
+  picture_xl?: string;
+  picture_big?: string;
+  nb_fan?: number;
+}
+
+interface DeezerAlbum {
+  title?: string;
+  cover_xl?: string;
+  cover_big?: string;
+  release_date?: string;
+  record_type?: string;
+}
+
+/** Lowercase, accent-free, punctuation-free - the same shape the matcher uses. */
+function plain(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+const profiles = new Map<string, { profile: ArtistProfile; at: number }>();
+const PROFILE_TTL = 6 * 60 * 60 * 1000;
+
+export async function resolveArtist(name: string): Promise<ArtistProfile> {
+  const clean = name.trim();
+  const empty: ArtistProfile = { name: clean, photo: null, albums: [], fans: 0 };
+  if (!clean) return empty;
+
+  const key = plain(clean);
+  const cached = profiles.get(key);
+  if (cached && Date.now() - cached.at < PROFILE_TTL) return cached.profile;
+
+  const search = await settle(
+    getJson<{ data?: DeezerArtist[] }>(
+      `https://api.deezer.com/search/artist?limit=8&q=${encodeURIComponent(clean)}`,
+      { timeoutMs: 5_000 }
+    )
+  );
+
+  const rows = search?.data || [];
+  let bestRow: DeezerArtist | null = null;
+  let bestScore = 0;
+  const wanted = plain(clean);
+  for (const row of rows) {
+    if (!row.id || !row.name) continue;
+    const candidate = plain(row.name);
+    let score = 0;
+    if (candidate === wanted) score = 1;
+    else if (candidate.startsWith(wanted) || wanted.startsWith(candidate)) score = 0.8;
+    else if (candidate.includes(wanted) || wanted.includes(candidate)) score = 0.6;
+    else continue;
+    // a bigger audience breaks ties between identically-named acts
+    score += Math.min(0.15, (row.nb_fan || 0) / 2_000_000);
+    if (score > bestScore) {
+      bestScore = score;
+      bestRow = row;
+    }
+  }
+
+  if (!bestRow) {
+    profiles.set(key, { profile: empty, at: Date.now() });
+    return empty;
+  }
+
+  const discography = await settle(
+    getJson<{ data?: DeezerAlbum[] }>(
+      `https://api.deezer.com/artist/${bestRow.id}/albums?limit=24`,
+      { timeoutMs: 5_000 }
+    )
+  );
+
+  const albums: ArtistAlbum[] = [];
+  const seen = new Set<string>();
+  for (const row of discography?.data || []) {
+    const art = row.cover_xl || row.cover_big;
+    if (!art || !row.title) continue;
+    const dedupe = plain(row.title);
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    albums.push({
+      title: row.title,
+      art: sizeDeezer(art, 500),
+      year: row.release_date ? Number(row.release_date.slice(0, 4)) || null : null,
+      kind: row.record_type || "album",
+    });
+  }
+
+  const profile: ArtistProfile = {
+    name: bestRow.name || clean,
+    photo: bestRow.picture_xl
+      ? sizeDeezer(bestRow.picture_xl, 1000)
+      : bestRow.picture_big
+        ? sizeDeezer(bestRow.picture_big, 500)
+        : null,
+    albums: albums.slice(0, 18),
+    fans: bestRow.nb_fan || 0,
+  };
+
+  profiles.set(key, { profile, at: Date.now() });
+  return profile;
 }

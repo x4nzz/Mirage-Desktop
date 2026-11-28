@@ -35,7 +35,9 @@ export function DjOrb(): JSX.Element {
     void dj.send(text);
   };
 
-  const configured = Boolean(d.config.model.trim() && d.config.baseUrl.trim());
+  const configured = Boolean(
+    d.config.model.trim() && d.config.baseUrl.trim() && d.keys.ai
+  );
   const state = d.speaking ? "speaking" : d.busy ? "thinking" : "ready";
 
   return (
@@ -45,11 +47,22 @@ export function DjOrb(): JSX.Element {
           className={`dj-orb${d.busy ? " is-busy" : ""}${d.speaking ? " is-speaking" : ""}`}
           type="button"
           title="Mirage DJ — Ctrl+J"
+          aria-label="Open Mirage DJ"
           onClick={() => dj.toggleOpen()}
         >
-          <span className="dj-orb-ring" aria-hidden />
-          <span className="dj-orb-core" aria-hidden />
-          <span className="dj-orb-pulse" aria-hidden />
+          <svg
+            className="dj-orb-mark"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            aria-hidden
+          >
+            <path d="M4 14v-4M8.5 18V6M13 15.5v-7M17.5 19V5M22 13v-2" />
+          </svg>
         </button>
       )}
 
@@ -153,7 +166,7 @@ export function DjOrb(): JSX.Element {
           {d.error && (
             <div className="dj-error">
               <span>{d.error}</span>
-              <button type="button" onClick={() => dj.setConfig({ apiKey: "" })}>
+              <button type="button" onClick={() => void dj.clearKey("ai")}>
                 clear key
               </button>
             </div>

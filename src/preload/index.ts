@@ -4,9 +4,11 @@ import type {
   AccountState,
   ArtCacheStats,
   ArtSize,
+  ArtistProfile,
   ChatReply,
   ChatRequest,
   EngineInfo,
+  EngineHealth,
   LocalLibraryState,
   LyricsResult,
   RpcActivity,
@@ -14,6 +16,8 @@ import type {
   SourceInfo,
   SpotifyPlaylist,
   SpeakRequest,
+  SecretId,
+  SecretState,
   StreamReply,
   Track,
   Voice,
@@ -37,10 +41,18 @@ const api = {
   spotifyPlaylist: (id: string): Promise<Track[]> =>
     ipcRenderer.invoke("spotify:playlist", id),
 
-  stream: (track: Track): Promise<StreamReply> => ipcRenderer.invoke("stream", track),
+  stream: (track: Track, fresh?: boolean): Promise<StreamReply> =>
+    ipcRenderer.invoke("stream", track, fresh),
 
   /** warm a stream without waiting for it - the engine calls this on hover */
   prefetch: (track: Track): Promise<boolean> => ipcRenderer.invoke("stream:prefetch", track),
+
+  /**
+   * The provider's own "Up Next" list for a seed track, minus anything the
+   * caller has already queued. Used when the queue runs dry.
+   */
+  radio: (seed: Track, exclude: string[]): Promise<Track[]> =>
+    ipcRenderer.invoke("radio", seed, exclude),
 
   lyrics: (title: string, artist: string, durationMs: number): Promise<LyricsResult> =>
     ipcRenderer.invoke("lyrics", title, artist, Number(durationMs) || 0),
@@ -50,6 +62,9 @@ const api = {
 
   artworkBatch: (tracks: Track[], size: ArtSize = "grid"): Promise<Record<string, string>> =>
     ipcRenderer.invoke("artwork:batch", tracks, size),
+
+  /** portrait + discography for an artist page */
+  artist: (name: string): Promise<ArtistProfile> => ipcRenderer.invoke("artist:profile", name),
 
   artStats: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:stats"),
   clearArt: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:clear"),
@@ -63,6 +78,18 @@ const api = {
       ipcRenderer.invoke("ai:models", { baseUrl, apiKey }),
   },
 
+  /**
+   * Provider keys. The renderer can write one and ask whether one exists; it
+   * can never read one back. The value is encrypted by the OS keychain and
+   * substituted into AI requests in the main process.
+   */
+  secrets: {
+    state: (): Promise<SecretState> => ipcRenderer.invoke("secrets:state"),
+    set: (id: SecretId, value: string): Promise<SecretState> =>
+      ipcRenderer.invoke("secrets:set", id, value),
+    clear: (id: SecretId): Promise<SecretState> => ipcRenderer.invoke("secrets:clear", id),
+  },
+
   rpc: {
     start: (clientId: string): Promise<RpcStatus> => ipcRenderer.invoke("rpc:start", clientId),
     stop: (): Promise<RpcStatus> => ipcRenderer.invoke("rpc:stop"),
@@ -72,8 +99,7 @@ const api = {
   },
 
   engine: {
-    health: (): Promise<{ version: string; ageDays: number; path: string }> =>
-      ipcRenderer.invoke("engine:health"),
+    health: (): Promise<EngineHealth> => ipcRenderer.invoke("engine:health"),
     repair: (): Promise<{ ok: boolean; version: string; detail: string }> =>
       ipcRenderer.invoke("engine:repair"),
   },
@@ -89,6 +115,8 @@ const api = {
   pickLocalFolder: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:pick"),
   localState: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:state"),
   clearLocalLibrary: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:clear"),
+  /** open the containing folder for a local track, in the OS file manager */
+  revealLocal: (track: Track): Promise<boolean> => ipcRenderer.invoke("local:reveal", track),
 
   engineInfo: (): Promise<EngineInfo> => ipcRenderer.invoke("engine:info"),
 

@@ -2,10 +2,12 @@ import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SourceId, SourceInfo, StreamResult, Track } from "../../shared/types";
+import { strictRank } from "../match";
+import { UnplayableError, isUnplayable } from "./errors";
 import * as local from "./local";
 import { resolveStream as resolveSoundCloud, search as searchSoundCloud } from "./soundcloud";
 import { hasSpotifySession, resolveStream as resolveSpotify, search as searchSpotify } from "./spotify";
-import { resolveStream as resolveYouTube, search as searchYouTube } from "./ytmusic";
+import { radio as radioYouTube, resolveStream as resolveYouTube, search as searchYouTube } from "./ytmusic";
 
 /**
  * The registry.
@@ -154,13 +156,21 @@ function remember(track: Track, result: StreamResult): void {
   persist();
 }
 
-export async function resolveStream(track: Track): Promise<StreamResult> {
+export async function resolveStream(track: Track, fresh = false): Promise<StreamResult> {
   if (track.source === "local") return adapterFor("local").resolve(track);
 
   const key = KEY(track);
-  const cached = memory.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { url: cached.url, expiresAt: cached.expiresAt };
+  if (fresh) {
+    // A 403 from the CDN means the URL died before its stated expiry. The
+    // cache cannot know that, so the caller says so and this drops the entry.
+    memory.delete(key);
+    if (disk) delete disk[key];
+    inflight.delete(key);
+  } else {
+    const cached = memory.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { url: cached.url, expiresAt: cached.expiresAt };
+    }
   }
 
   const running = inflight.get(key);
@@ -168,13 +178,15 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
 
   const work = (async (): Promise<StreamResult> => {
     await loadDisk();
-    const fromDisk = disk?.[key];
-    if (fromDisk && fromDisk.expiresAt > Date.now()) {
-      memory.set(key, fromDisk);
-      return { url: fromDisk.url, expiresAt: fromDisk.expiresAt };
+    if (!fresh) {
+      const fromDisk = disk?.[key];
+      if (fromDisk && fromDisk.expiresAt > Date.now()) {
+        memory.set(key, fromDisk);
+        return { url: fromDisk.url, expiresAt: fromDisk.expiresAt };
+      }
     }
 
-    const result = await adapterFor(track.source).resolve(track);
+    const result = await resolveWithFallback(track);
     remember(track, result);
     return result;
   })().finally(() => {
@@ -183,6 +195,110 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
 
   inflight.set(key, work);
   return work;
+}
+
+/* ----------------------------------------------------------
+   the waterfall
+   ----------------------------------------------------------
+   A track that fails on its own provider is not necessarily a track that
+   cannot play. A YouTube upload gets pulled for a copyright claim while the
+   same recording sits on SoundCloud under the artist's own account; a Spotify
+   exclusive has no stream at all but is usually on YouTube Music.
+
+   So a failure walks a chain, and every hop is a *strict* match - same title,
+   same artist, within four seconds, no karaoke. The rule is that a substitution
+   must be indistinguishable from the original by ear. Anything less and the
+   track is reported unavailable, which the queue greys out and skips. Playing
+   a stranger's cover is worse than playing nothing.
+   ---------------------------------------------------------- */
+
+const FALLBACKS: Record<SourceId, SourceId[]> = {
+  // spotify resolves through youtube already, so its chain starts past that
+  spotify: ["soundcloud"],
+  ytmusic: ["soundcloud"],
+  soundcloud: ["ytmusic"],
+  local: [],
+};
+
+/** Providers that can be searched for a substitute, cheapest first. */
+const SEARCHABLE: SourceId[] = ["ytmusic", "soundcloud"];
+
+async function findSubstitute(track: Track, source: SourceId): Promise<Track | null> {
+  const query = [track.title, track.artists[0]].filter(Boolean).join(" ");
+  if (!query) return null;
+
+  let candidates: Track[] = [];
+  try {
+    candidates = await adapterFor(source).search(query, 10);
+  } catch {
+    return null;
+  }
+  if (!candidates.length) return null;
+
+  const ranked = strictRank(
+    {
+      title: track.title,
+      artists: track.artists,
+      durationMs: track.durationMs || undefined,
+    },
+    candidates.map((candidate) => ({
+      title: candidate.title,
+      artist: candidate.artists[0] || "",
+      durationMs: candidate.durationMs || undefined,
+      track: candidate,
+    }))
+  );
+
+  const winner = ranked[0];
+  if (!winner || winner.rejected) return null;
+  return winner.candidate.track;
+}
+
+async function resolveWithFallback(track: Track): Promise<StreamResult> {
+  let firstError: unknown = null;
+
+  try {
+    const direct = await adapterFor(track.source).resolve(track);
+    return { ...direct, servedBy: track.source };
+  } catch (error) {
+    firstError = error;
+    console.log(
+      `[resolve] ${track.source}:${track.id} failed: ${String(error).slice(0, 140)}`
+    );
+  }
+
+  for (const source of FALLBACKS[track.source] ?? []) {
+    if (!SEARCHABLE.includes(source)) continue;
+
+    const substitute = await findSubstitute(track, source);
+    if (!substitute) continue;
+
+    try {
+      const result = await adapterFor(source).resolve(substitute);
+      console.log(
+        `[resolve] ${track.source}:${track.id} served by ${source}:${substitute.id}`
+      );
+      return {
+        ...result,
+        substituted: { ...substitute, source },
+        servedBy: source,
+      };
+    } catch {
+      // that provider failed too; the next hop is the last chance
+    }
+  }
+
+  // Nothing in the chain is the same recording. That is a real "unavailable",
+  // not a network problem: it is deterministic, so the queue should grey the
+  // row and move on rather than retrying it on the next pass.
+  if (isUnplayable(firstError)) throw firstError;
+  throw new UnplayableError(track.id, unavailableReason(track));
+}
+
+function unavailableReason(track: Track): string {
+  if (track.source === "spotify") return "Not on YouTube Music or SoundCloud.";
+  if (track.source === "soundcloud") return "Not on SoundCloud or YouTube Music.";
+  return "This track is not available.";
 }
 
 /**
@@ -205,4 +321,33 @@ export async function search(
   limit: number
 ): Promise<Track[]> {
   return adapterFor(source).search(query, limit);
+}
+
+/**
+ * The next few tracks, chosen the way the provider itself would choose them.
+ *
+ * Used only when the queue runs out. It comes from YouTube Music's own Up Next
+ * feed, so the continuation is the one the real app would have played, and it
+ * is filtered against the queue so a radio round cannot loop the same six
+ * songs forever.
+ */
+export async function radio(
+  seed: Track,
+  exclude: string[],
+  limit = 12
+): Promise<Track[]> {
+  const base = seed.source === "local" ? null : seed;
+
+  // a local file has no video id, so the seed for radio is a text search
+  if (!base) {
+    const matches = await adapterFor("ytmusic")
+      .search([seed.title, seed.artists[0]].filter(Boolean).join(" "), 1)
+      .catch(() => []);
+    if (!matches.length) return [];
+    return radio(matches[0], exclude, limit);
+  }
+
+  const seen = new Set(exclude);
+  const tracks = await radioYouTube(base, limit * 2);
+  return tracks.filter((track) => !seen.has(`${track.source}:${track.id}`)).slice(0, limit);
 }

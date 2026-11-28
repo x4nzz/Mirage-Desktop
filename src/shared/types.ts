@@ -38,6 +38,18 @@ export interface StreamResult {
    * has to hand it to a manifest loader.
    */
   hls?: boolean;
+  /**
+   * The track that actually plays, when it is not the one that was asked for.
+   *
+   * A Spotify exclusive has no stream of its own; the resolver finds the same
+   * recording on YouTube Music and plays that. Without this the now-playing
+   * panel would keep showing the Spotify row while a different provider's
+   * bytes came out of the speakers, and the next queue operation would be
+   * built on a lie. Present only on substitution.
+   */
+  substituted?: Track;
+  /** which provider actually served the bytes, when it differs from the ask */
+  servedBy?: SourceId;
 }
 
 /**
@@ -65,6 +77,59 @@ export interface LyricsResult {
 
 export interface EngineInfo {
   version: string;
+}
+
+/**
+ * What the renderer is allowed to know about stored provider keys.
+ *
+ * Presence, never value: the key is encrypted by the OS keychain and read
+ * only inside the main process, where the provider request happens.
+ */
+export type SecretId = "ai" | "eleven";
+
+export interface SecretState {
+  ai: boolean;
+  eleven: boolean;
+  /** false when the platform has no keychain and values sit in plaintext */
+  encrypted: boolean;
+}
+
+/** One release on an artist page. */
+export interface ArtistAlbum {
+  title: string;
+  art: string;
+  year: number | null;
+  /** "album" | "single" | "ep" | "compile" */
+  kind: string;
+}
+
+/**
+ * Everything an artist page needs above the fold.
+ *
+ * A portrait is the one thing a track search cannot produce - every result is
+ * a cover - so it comes from a catalogue that indexes people, not recordings.
+ */
+export interface ArtistProfile {
+  name: string;
+  photo: string | null;
+  albums: ArtistAlbum[];
+  fans: number;
+}
+
+/**
+ * What the playback engine reports about itself.
+ *
+ * `jsRuntime` is not trivia: YouTube's player challenge is executed by a JS
+ * runtime, and a machine without one gets URLs that 403 on the first byte.
+ * `innertube` is the in-process resolver's circuit breaker - when `ok` is false
+ * every resolve is going through yt-dlp instead, which is slower but works.
+ */
+export interface EngineHealth {
+  version: string;
+  ageDays: number;
+  path: string;
+  jsRuntime: string;
+  innertube: { ok: boolean; failures: number; backoffMs: number };
 }
 
 /** what the source registry hands the renderer */

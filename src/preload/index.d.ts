@@ -3,9 +3,11 @@ import type {
   AccountState,
   ArtCacheStats,
   ArtSize,
+  ArtistProfile,
   ChatReply,
   ChatRequest,
   EngineInfo,
+  EngineHealth,
   LocalLibraryState,
   LyricsResult,
   RpcActivity,
@@ -13,6 +15,8 @@ import type {
   SourceInfo,
   SpotifyPlaylist,
   SpeakRequest,
+  SecretId,
+  SecretState,
   StreamReply,
   Track,
   Voice,
@@ -33,11 +37,15 @@ declare global {
       spotifyLibrary(): Promise<{ tracks: Track[]; playlists: SpotifyPlaylist[] }>;
 
       spotifyPlaylist(id: string): Promise<Track[]>;
-      stream(track: Track): Promise<StreamReply>;
+      stream(track: Track, fresh?: boolean): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
+      /** the provider's own Up Next list for a seed track, minus `exclude` */
+      radio(seed: Track, exclude: string[]): Promise<Track[]>;
       lyrics(title: string, artist: string, durationMs: number): Promise<LyricsResult>;
       artwork(track: Track, size?: ArtSize): Promise<string | null>;
       artworkBatch(tracks: Track[], size?: ArtSize): Promise<Record<string, string>>;
+      /** portrait + discography for an artist page */
+      artist(name: string): Promise<ArtistProfile>;
       artStats(): Promise<ArtCacheStats>;
       clearArt(): Promise<ArtCacheStats>;
       ai: {
@@ -46,6 +54,12 @@ declare global {
         voices(apiKey: string): Promise<Voice[]>;
         models(baseUrl: string, apiKey: string): Promise<string[]>;
       };
+      /** provider keys: presence only, the value never comes back */
+      secrets: {
+        state(): Promise<SecretState>;
+        set(id: SecretId, value: string): Promise<SecretState>;
+        clear(id: SecretId): Promise<SecretState>;
+      };
       rpc: {
         start(clientId: string): Promise<RpcStatus>;
         stop(): Promise<RpcStatus>;
@@ -53,7 +67,7 @@ declare global {
         status(): Promise<RpcStatus>;
       };
       engine: {
-        health(): Promise<{ version: string; ageDays: number; path: string }>;
+        health(): Promise<EngineHealth>;
         repair(): Promise<{ ok: boolean; version: string; detail: string }>;
       };
       accounts: {
@@ -64,6 +78,7 @@ declare global {
       pickLocalFolder(): Promise<LocalLibraryState>;
       localState(): Promise<LocalLibraryState>;
       clearLocalLibrary(): Promise<LocalLibraryState>;
+      revealLocal(track: Track): Promise<boolean>;
       engineInfo(): Promise<EngineInfo>;
       minimize(): void;
       maximize(): void;

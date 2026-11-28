@@ -8,3 +8,4 @@ dist-electron/
 Thumbs.db
 release/
 build/icons/_render-*.html
+.probe/

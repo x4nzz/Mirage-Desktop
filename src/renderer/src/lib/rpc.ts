@@ -1,4 +1,5 @@
 import type { RpcConfig, RpcStatus, Track } from "../../../shared/types";
+import { resolveAppId } from "../../../shared/rpc";
 import { engine } from "./engine";
 
 /**
@@ -13,7 +14,7 @@ import { engine } from "./engine";
 const CONFIG_KEY = "mirage:rpc:v1";
 
 const DEFAULT_CONFIG: RpcConfig = {
-  enabled: false,
+  enabled: true,
   clientId: "",
   showTimestamps: true,
   showButtons: false,
@@ -78,7 +79,7 @@ class RpcStore {
   constructor() {
     this.config = { ...DEFAULT_CONFIG, ...readJson<Partial<RpcConfig>>(CONFIG_KEY, {}) };
     this.subscribeEngine();
-    if (this.config.enabled && this.config.clientId) void this.apply();
+    if (this.config.enabled) void this.apply();
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -152,15 +153,13 @@ class RpcStore {
 
   private async apply(): Promise<void> {
     try {
-      if (this.config.enabled && this.config.clientId.trim()) {
-        this.status = await window.mirage.rpc.start(this.config.clientId.trim());
+      if (this.config.enabled) {
+        // an empty field means "use the built-in application", so enabling
+        // presence is a single switch and never a setup step
+        this.status = await window.mirage.rpc.start(resolveAppId(this.config.clientId));
         this.emit();
         this.lastKey = "";
         this.push();
-      } else if (this.config.enabled) {
-        this.status = { connected: false, detail: "Add an Application ID" };
-        this.emit();
-        await window.mirage.rpc.stop();
       } else {
         this.status = await window.mirage.rpc.stop();
         this.emit();

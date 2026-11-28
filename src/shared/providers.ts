@@ -131,9 +131,11 @@ export const AI_PROVIDERS: AiProvider[] = [
     id: "gemini",
     label: "Google Gemini",
     host: "generativelanguage.googleapis.com",
+    // Google's OpenAI-compatible layer. The bare host is the native API and
+    // does not speak this shape, so `/v1beta/openai` is part of the base.
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    recommended: "gemini-2.0-flash",
-    models: ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"],
+    recommended: "gemini-2.5-flash",
+    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
     keyPrefixes: ["AIza"],
   },
   {

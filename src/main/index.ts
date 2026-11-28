@@ -8,13 +8,14 @@ import type { RpcActivity, SourceId, StreamReply, Track } from "../shared/types"
 import { connect, disconnect, listAccounts, refreshJar, type Provider } from "./accounts";
 import { artCacheSize, clearArtCache, serveArt } from "./artcache";
 import { chat, listModels, speak, voices, type ChatRequest, type ModelsRequest, type SpeakRequest } from "./ai";
-import { resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
+import { resolveArtist, resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
 import { rpc } from "./rpc";
+import { clearSecret, getSecret, secretState, setSecret } from "./secrets";
 import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
 import { playlists, playlistTracks, savedTracks } from "./sources/spotify";
 import { isUnplayable } from "./sources/errors";
-import { prefetchStream, resolveStream, search, sourceInfo } from "./sources";
+import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
 
 let mainWindow: BrowserWindow | null = null;
@@ -190,9 +191,9 @@ ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: 
   );
 });
 
-ipcMain.handle("stream", async (_event, track: Track): Promise<StreamReply> => {
+ipcMain.handle("stream", async (_event, track: Track, fresh?: boolean): Promise<StreamReply> => {
   try {
-    return await resolveStream(track);
+    return await resolveStream(track, Boolean(fresh));
   } catch (error) {
     if (isUnplayable(error)) {
       return { unplayable: true, reason: error.message };
@@ -204,6 +205,12 @@ ipcMain.handle("stream", async (_event, track: Track): Promise<StreamReply> => {
 ipcMain.handle("stream:prefetch", async (_event, track: Track) => {
   if (!track?.id) return false;
   return prefetchStream(track);
+});
+
+ipcMain.handle("radio", async (_event, seed: Track, exclude: unknown) => {
+  if (!seed?.id) return [];
+  const skip = Array.isArray(exclude) ? exclude.map((value) => String(value)) : [];
+  return radio(seed, skip, 12).catch(() => []);
 });
 
 ipcMain.handle("lyrics", async (_event, title: unknown, artist: unknown, durationMs: unknown) =>
@@ -232,16 +239,64 @@ ipcMain.handle("artwork:batch", async (_event, tracks: Track[], size: unknown) =
   resolveArtworkBatch(Array.isArray(tracks) ? tracks.slice(0, 40) : [], asSize(size))
 );
 
+ipcMain.handle("artist:profile", async (_event, name: unknown) =>
+  resolveArtist(String(name ?? "").slice(0, 120))
+);
+
 ipcMain.handle("art:stats", () => artCacheSize());
 ipcMain.handle("art:clear", async () => {
   await clearArtCache();
   return artCacheSize();
 });
 
-ipcMain.handle("ai:chat", async (_event, request: ChatRequest) => chat(request));
-ipcMain.handle("ai:speak", async (_event, request: SpeakRequest) => speak(request));
-ipcMain.handle("ai:voices", async (_event, apiKey: unknown) => voices(String(apiKey ?? "")));
-ipcMain.handle("ai:models", async (_event, request: ModelsRequest) => listModels(request));
+/* The renderer never sees a local path, so "show in folder" is a request for
+   the main process to reveal a track id it already knows the path for. */
+ipcMain.handle("local:reveal", async (_event, track: Track) => {
+  if (!track || track.source !== "local") return false;
+  const path = pathFor(track.id);
+  if (!path) return false;
+  shell.showItemInFolder(path);
+  return true;
+});
+
+/* Provider keys live in the OS keychain and never travel back to the renderer.
+   A request that arrives with an empty key gets the stored one substituted
+   here, so the UI can show "saved" without ever holding the value. */
+const withStoredKey = async <T extends { apiKey: string }>(request: T): Promise<T> => {
+  const supplied = String(request?.apiKey ?? "").trim();
+  if (supplied) return request;
+  return { ...request, apiKey: await getSecret("ai") };
+};
+
+ipcMain.handle("ai:chat", async (_event, request: ChatRequest) =>
+  chat(await withStoredKey(request))
+);
+ipcMain.handle("ai:speak", async (_event, request: SpeakRequest) => {
+  const supplied = String(request?.apiKey ?? "").trim();
+  const apiKey = supplied || (await getSecret("eleven"));
+  return speak({ ...request, apiKey });
+});
+ipcMain.handle("ai:voices", async (_event, apiKey: unknown) => {
+  const supplied = String(apiKey ?? "").trim();
+  return voices(supplied || (await getSecret("eleven")));
+});
+ipcMain.handle("ai:models", async (_event, request: ModelsRequest) =>
+  listModels(await withStoredKey(request))
+);
+
+ipcMain.handle("secrets:state", () => secretState());
+ipcMain.handle("secrets:set", async (_event, id: unknown, value: unknown) => {
+  const slot = String(id ?? "");
+  if (slot !== "ai" && slot !== "eleven") throw new Error("unknown secret slot");
+  await setSecret(slot, String(value ?? ""));
+  return secretState();
+});
+ipcMain.handle("secrets:clear", async (_event, id: unknown) => {
+  const slot = String(id ?? "");
+  if (slot !== "ai" && slot !== "eleven") throw new Error("unknown secret slot");
+  await clearSecret(slot);
+  return secretState();
+});
 
 ipcMain.handle("rpc:start", async (_event, clientId: unknown) => {
   rpc.start(String(clientId ?? ""));
