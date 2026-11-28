@@ -17,6 +17,7 @@ import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
 import { Search } from "./views/Search";
 import { Artist } from "./views/Artist";
+import { Playlist } from "./views/Playlist";
 import { Library } from "./views/Library";
 import { Settings } from "./views/Settings";
 
@@ -134,6 +135,8 @@ export function App(): JSX.Element {
       <Search />
     ) : s.view === "artist" ? (
       <Artist />
+    ) : s.view === "playlist" ? (
+      <Playlist />
     ) : s.view === "library" ? (
       <Library />
     ) : (

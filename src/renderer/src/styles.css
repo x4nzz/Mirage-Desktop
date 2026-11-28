@@ -1709,6 +1709,78 @@ p {
   margin-top: 6px;
 }
 
+/* ------------------------------------------------------------
+   playlist page: the cover is the only elevation
+   ------------------------------------------------------------ */
+
+.pl-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(20px, 2.4vw, 34px);
+  margin-top: 14px;
+}
+
+.pl-cover {
+  flex: 0 0 auto;
+  width: clamp(148px, 17vw, 208px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+.pl-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pl-cover-blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+}
+
+.pl-head {
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.pl-kicker {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sub-2);
+}
+
+.pl-title {
+  margin: 0;
+  font-size: clamp(28px, 3.4vw, 46px);
+  font-weight: 720;
+  letter-spacing: -0.038em;
+  line-height: 1.04;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.pl-meta {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--sub-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-actions {
+  display: flex;
+  gap: 9px;
+  margin: 22px 0 10px;
+}
+
 .album-row {
   display: flex;
   gap: 16px;
@@ -1904,6 +1976,34 @@ p {
 
 .notice-action {
   margin-top: 2px;
+}
+
+/* A notice that carries its action on the same line - a failed playlist fetch
+   has one sentence and one thing to do about it, so stacking them wastes the
+   vertical rhythm the rows below depend on. */
+.notice-inline {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.notice-inline .notice-action {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+
+.notice-inline .notice-action:hover {
+  text-decoration-color: currentColor;
 }
 
 /* ------------------------------------------------------------

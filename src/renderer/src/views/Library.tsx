@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
-import type { FollowedArtist, SpotifyPlaylist, Track, YtPlaylist } from "../../../shared/types";
-import { engine } from "../lib/engine";
+import type {
+  FollowedArtist,
+  SpotifyPlaylist,
+  Track,
+  YtPlaylist,
+} from "../../../shared/types";
+import { engine, type LibraryAccount, type LibraryTab } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
 import { VirtualList } from "../components/VirtualList";
 
-type Tab = "saved" | "history" | "playlists" | "following";
-type Account = "spotify" | "youtube" | "soundcloud";
+type Tab = LibraryTab;
+type Account = LibraryAccount;
 
 /** A pinned row so the account's liked songs sit where YouTube Music puts them. */
 const LIKED_ROW: YtPlaylist = { id: "__liked__", title: "Liked Music", count: "", art: "" };
@@ -30,9 +35,9 @@ const ACCOUNTS: [Account, string][] = [
  * a Spotify listener never sees a YouTube empty state.
  */
 export function Library(): JSX.Element {
-  const { liked, recent, track, playing } = useMirage();
-  const [tab, setTab] = useState<Tab>("saved");
-  const [account, setAccount] = useState<Account>("spotify");
+  const { liked, recent, track, playing, libraryTab: tab, libraryAccount: account } = useMirage();
+  const setTab = (next: Tab): void => engine.setLibraryTab(next);
+  const setAccount = (next: Account): void => engine.setLibraryAccount(next);
 
   const [spotifyLists, setSpotifyLists] = useState<SpotifyPlaylist[]>([]);
   const [spotifyArtists, setSpotifyArtists] = useState<string[]>([]);
@@ -44,7 +49,6 @@ export function Library(): JSX.Element {
   const [scSignedIn, setScSignedIn] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [opening, setOpening] = useState<string | null>(null);
 
   useEffect(() => {
     if (tab !== "playlists" && tab !== "following") return;
@@ -107,40 +111,18 @@ export function Library(): JSX.Element {
 
   const rows = tab === "saved" ? liked : recent;
 
-  const openSpotify = async (playlist: SpotifyPlaylist): Promise<void> => {
-    setOpening(playlist.id);
-    try {
-      const tracks: Track[] = await window.mirage.spotifyPlaylist(playlist.id);
-      if (tracks.length) await engine.play(tracks[0], tracks);
-    } finally {
-      setOpening(null);
-    }
-  };
-
-  const openYt = async (playlist: YtPlaylist): Promise<void> => {
-    setOpening(playlist.id);
-    try {
-      const tracks: Track[] =
-        playlist.id === LIKED_ROW.id
-          ? await window.mirage.ytLiked()
-          : await window.mirage.ytPlaylist(playlist.id);
-      if (tracks.length) await engine.play(tracks[0], tracks);
-    } finally {
-      setOpening(null);
-    }
-  };
-
-  const openSc = async (playlist: YtPlaylist): Promise<void> => {
-    setOpening(playlist.id);
-    try {
-      const tracks: Track[] =
-        playlist.id === LIKED_ROW.id
-          ? await window.mirage.scLiked()
-          : await window.mirage.scPlaylist(playlist.id);
-      if (tracks.length) await engine.play(tracks[0], tracks);
-    } finally {
-      setOpening(null);
-    }
+  /* A playlist row opens the playlist. Starting playback from a row that says
+     "playlist" is a different action than the one the row implies, and it put
+     every fetch failure behind a button that just stopped spinning. */
+  const openList = (playlist: YtPlaylist): Promise<void> => {
+    const source = account === "spotify" ? "spotify" : account === "youtube" ? "youtube" : "soundcloud";
+    return engine.openPlaylist({
+      source,
+      id: playlist.id,
+      title: playlist.title,
+      art: playlist.art || null,
+      count: 0,
+    });
   };
 
   /* Which account is on screen, in one place, so the markup below stays flat
@@ -150,7 +132,6 @@ export function Library(): JSX.Element {
   const lists = account === "youtube" ? ytLists : account === "soundcloud" ? scLists : [];
   const artists =
     account === "youtube" ? ytArtists : account === "soundcloud" ? scArtists : [];
-  const openList = account === "soundcloud" ? openSc : openYt;
   const pinnedList = account === "spotify" ? null : LIKED_ROW;
 
   const showsAccount = tab === "playlists" || tab === "following";
@@ -245,12 +226,7 @@ export function Library(): JSX.Element {
                 key={playlist.id}
                 playlist={playlist}
                 pinned={playlist.id === LIKED_ROW.id}
-                opening={opening}
-                onOpen={
-                  account === "spotify"
-                    ? () => openSpotify(spotifyLists.find((p) => p.id === playlist.id)!)
-                    : openList
-                }
+                onOpen={openList}
               />
             ))}
           </div>
@@ -319,19 +295,16 @@ export function Library(): JSX.Element {
 function PlaylistButton({
   playlist,
   pinned,
-  opening,
   onOpen,
 }: {
   playlist: YtPlaylist;
   pinned?: boolean;
-  opening: string | null;
   onOpen: (playlist: YtPlaylist) => Promise<void>;
 }): JSX.Element {
   return (
     <button
       type="button"
       className={`playlist-row${pinned ? " is-pinned" : ""}`}
-      disabled={opening === playlist.id}
       onClick={() => void onOpen(playlist)}
     >
       <span className="playlist-art">
@@ -340,9 +313,7 @@ function PlaylistButton({
       <span className="playlist-text">
         <span className="playlist-name">{playlist.title}</span>
         <span className="playlist-meta">
-          {opening === playlist.id
-            ? "Loading…"
-            : playlist.count || (pinned ? "Liked songs" : "Playlist")}
+          {playlist.count || (pinned ? "Liked songs" : "Playlist")}
         </span>
       </span>
     </button>

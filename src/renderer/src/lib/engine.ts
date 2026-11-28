@@ -10,7 +10,25 @@ import { extractAccent, fallbackAccent, type Accent } from "./accent";
 import { profileById } from "./eq";
 import { clamp } from "./format";
 
-export type ViewId = "home" | "search" | "library" | "artist" | "settings";
+export type ViewId = "home" | "search" | "library" | "artist" | "playlist" | "settings";
+
+/**
+ * A message a person can read.
+ *
+ * An ipcRenderer.invoke rejection arrives as
+ * `Error invoking remote method 'yt:playlist': Error: <what actually happened>`,
+ * and that wrapper was landing in the UI verbatim. Only the last link of the
+ * chain is the sentence the main process wrote.
+ */
+function describe(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const tail = raw.split(/Error:\s*/).filter(Boolean).pop();
+  const message = (tail || raw).trim();
+  return message || "Could not read this playlist.";
+}
+
+export type LibraryTab = "saved" | "history" | "playlists" | "following";
+export type LibraryAccount = "spotify" | "youtube" | "soundcloud";
 export type Backdrop = "art" | "dim" | "solid" | "glass";
 export type Repeat = "off" | "all" | "one";
 
@@ -96,6 +114,27 @@ export interface MirageState {
   artistProfile: ArtistProfile | null;
   artistTracks: Track[];
   artistLoading: boolean;
+
+  /* playlist page */
+  playlist: PlaylistHeader | null;
+  playlistTracks: Track[];
+  playlistLoading: boolean;
+  playlistError: string | null;
+
+  /* library: which tab and which account were on screen, so coming back from
+     a playlist lands where you left instead of on the default tab */
+  libraryTab: LibraryTab;
+  libraryAccount: LibraryAccount;
+}
+
+/** What a playlist page needs to draw its hero before the tracks land. */
+export interface PlaylistHeader {
+  /** the source that owns it, so the page knows how to refresh itself */
+  source: "youtube" | "soundcloud" | "spotify" | "local";
+  id: string;
+  title: string;
+  art: string | null;
+  count: number;
 }
 
 const CONFIG_KEY = "mirage:config:v1";
@@ -269,6 +308,12 @@ class MirageEngine {
       artistProfile: null,
       artistTracks: [],
       artistLoading: false,
+      playlist: null,
+      playlistTracks: [],
+      playlistLoading: false,
+      playlistError: null,
+      libraryTab: "saved",
+      libraryAccount: "spotify",
     };
 
     this.audio.preload = "auto";
@@ -1375,6 +1420,14 @@ class MirageEngine {
     this.set({ view });
   }
 
+  setLibraryTab(tab: LibraryTab): void {
+    this.set({ libraryTab: tab });
+  }
+
+  setLibraryAccount(account: LibraryAccount): void {
+    this.set({ libraryAccount: account });
+  }
+
   /* ----------------------------------------------------------
      artist
      ----------------------------------------------------------
@@ -1437,6 +1490,67 @@ class MirageEngine {
   /** Re-read the artist page against a different provider. */
   async refreshArtist(): Promise<void> {
     if (this.state.artistName) await this.openArtist(this.state.artistName);
+  }
+
+  private playlistToken = 0;
+
+  /**
+   * A playlist is a page, not a play button.
+   *
+   * Clicking a playlist in Library used to fetch its tracks and start the
+   * first one - which is a different action from the one the row implies, and
+   * it hid every failure behind a button that simply stopped spinning. The
+   * page opens immediately on what Library already knows (title, cover, count)
+   * and fills in, and a fetch that fails says so where the tracks would be.
+   */
+  async openPlaylist(header: PlaylistHeader): Promise<void> {
+    const token = ++this.playlistToken;
+    this.set({
+      view: "playlist",
+      playlist: header,
+      playlistTracks: [],
+      playlistLoading: true,
+      playlistError: null,
+    });
+
+    try {
+      const tracks = await this.fetchPlaylist(header);
+      if (token !== this.playlistToken) return;
+      if (!tracks.length) {
+        this.set({
+          playlistLoading: false,
+          playlistError: "This playlist came back empty.",
+        });
+        return;
+      }
+      this.set({ playlistTracks: tracks, playlistLoading: false });
+      void this.hydrateArt(tracks, "grid");
+    } catch (error) {
+      if (token !== this.playlistToken) return;
+      this.set({ playlistLoading: false, playlistError: describe(error) });
+    }
+  }
+
+  private async fetchPlaylist(header: PlaylistHeader): Promise<Track[]> {
+    switch (header.source) {
+      case "youtube":
+        return header.id === "__liked__"
+          ? window.mirage.ytLiked()
+          : window.mirage.ytPlaylist(header.id);
+      case "soundcloud":
+        return header.id === "__liked__"
+          ? window.mirage.scLiked()
+          : window.mirage.scPlaylist(header.id);
+      case "spotify":
+        return window.mirage.spotifyPlaylist(header.id);
+      case "local":
+        return window.mirage.search("", 500, "local");
+    }
+  }
+
+  /** Re-read the open playlist - the page's own retry. */
+  async refreshPlaylist(): Promise<void> {
+    if (this.state.playlist) await this.openPlaylist(this.state.playlist);
   }
 
   setConfig(patch: Partial<Config>): void {
