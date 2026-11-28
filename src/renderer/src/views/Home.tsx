@@ -33,7 +33,7 @@ export function Home(): JSX.Element {
       {hero ? (
         <section className="hero" style={cssVars({ "--hero-art": art ? `url("${art}")` : "none" })}>
           <div className="hero-glow" aria-hidden />
-          <Cover track={hero} size={132} rounded={12} className="hero-art" />
+          <Cover track={hero} size={176} rounded={10} className="hero-art" />
 
           <div className="hero-meta">
             <span className="hero-kicker">
