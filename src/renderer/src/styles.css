@@ -5318,7 +5318,16 @@ body {
 .eq-slider::-webkit-slider-runnable-track {
   width: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  /* Filled from the 0 dB line to the thumb, so a cut reads as a cut. The two
+     stops come from the value as --lo/--hi; the gradient axis is physical
+     because the control is vertical-lr + rtl, not rotated. */
+  background: linear-gradient(
+    to top,
+    rgba(255, 255, 255, 0.14) 0 var(--lo, 50%),
+    rgba(255, 255, 255, 0.82) var(--lo, 50%) var(--hi, 50%),
+    rgba(255, 255, 255, 0.14) var(--hi, 50%) 100%
+  );
+  transition: background 120ms ease;
 }
 
 .eq-slider::-webkit-slider-thumb {
@@ -5330,6 +5339,17 @@ body {
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 120ms var(--ease-out), box-shadow 120ms ease;
+}
+
+.eq-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 4px rgba(255, 255, 255, 0.06);
+}
+
+.eq-slider:active::-webkit-slider-thumb {
+  transform: scale(0.96);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
 .eq-label {

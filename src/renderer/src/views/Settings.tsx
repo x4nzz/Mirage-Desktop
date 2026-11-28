@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { AccountState, EngineHealth, RpcConfig } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
@@ -689,6 +689,13 @@ export function Settings(): JSX.Element {
             <div className="eq-bank">
               {EQ_LABELS.map((label, index) => {
                 const gain = config.eq[index] ?? 0;
+                // The fader reads like a mixer strip: the segment between 0 dB
+                // and the thumb is filled, so a boost and a cut are different
+                // shapes at a glance instead of the same dot in a different
+                // place.
+                const pos = ((gain + 12) / 24) * 100;
+                const lo = Math.min(50, pos);
+                const hi = Math.max(50, pos);
                 return (
                   <label
                     className={`eq-band${gain === 0 ? "" : " is-lifted"}`}
@@ -706,6 +713,12 @@ export function Settings(): JSX.Element {
                       max={12}
                       step={1}
                       value={gain}
+                      style={
+                        {
+                          "--lo": `${lo}%`,
+                          "--hi": `${hi}%`,
+                        } as CSSProperties
+                      }
                       onChange={(event) =>
                         engine.setEqBand(index, Number(event.target.value))
                       }

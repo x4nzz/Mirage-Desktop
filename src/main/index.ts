@@ -23,6 +23,7 @@ import * as ytlibrary from "./sources/ytlibrary";
 import * as sclibrary from "./sources/sclibrary";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
+import { cachedSearch } from "./search-cache";
 import { proxied, serveStream } from "./stream-proxy";import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
 import { warm as warmInnertube } from "./sources/innertube";
 import { warm as warmSoundCloud } from "./sources/soundcloud-api";
@@ -200,11 +201,10 @@ function createWindow(): void {
    ---------------------------------------------------------- */
 
 ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: unknown) => {
-  return search(
-    String(query ?? ""),
-    String(source ?? "ytmusic") as SourceId,
-    Math.min(50, Math.max(1, Number(limit) || 24))
-  );
+  const text = String(query ?? "");
+  const id = String(source ?? "ytmusic") as SourceId;
+  const size = Math.min(50, Math.max(1, Number(limit) || 24));
+  return cachedSearch(text, id, size, () => search(text, id, size));
 });
 
 ipcMain.handle("stream", async (_event, track: Track, fresh?: boolean): Promise<StreamReply> => {
