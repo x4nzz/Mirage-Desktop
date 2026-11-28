@@ -1,0 +1,132 @@
+import { useMemo, useState } from "react";
+import type { Track } from "../../../shared/types";
+import { artistLine } from "../lib/format";
+
+interface CoverProps {
+  track: Track | null;
+  size?: number;
+  className?: string;
+  rounded?: number;
+}
+
+/**
+ * Cover art with a deterministic gradient underneath, so a thumbnail that is
+ * slow, blocked or missing still renders as the track's colour instead of a
+ * grey hole.
+ */
+export function Cover({
+  track,
+  size = 44,
+  className = "",
+  rounded,
+}: CoverProps): JSX.Element {
+  const [failed, setFailed] = useState(false);
+
+  const hue = useMemo(() => {
+    const seed = track ? `${track.title}${track.artists[0] || ""}` : "mirage";
+    let hash = 0;
+    for (let i = 0; i < seed.length; i += 1) {
+      hash = (hash * 31 + seed.charCodeAt(i)) % 360;
+    }
+    return hash;
+  }, [track]);
+
+  const style: React.CSSProperties = {
+    width: size,
+    height: size,
+    borderRadius: rounded ?? Math.round(size * 0.16),
+    background: `linear-gradient(140deg, hsl(${hue} 62% 34%), hsl(${(hue + 48) % 360} 58% 20%))`,
+  };
+
+  return (
+    <div className={`cover ${className}`} style={style} title={track?.title}>
+      {track && !failed ? (
+        <img
+          src={track.artUrl}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="cover-initial">
+          {(track?.title || "?").slice(0, 1).toUpperCase()}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface TrackRowProps {
+  track: Track;
+  index?: number;
+  active?: boolean;
+  playing?: boolean;
+  onPlay: () => void;
+  onLike?: () => void;
+  liked?: boolean;
+  compact?: boolean;
+}
+
+export function TrackRow({
+  track,
+  index,
+  active = false,
+  playing = false,
+  onPlay,
+  onLike,
+  liked = false,
+  compact = false,
+}: TrackRowProps): JSX.Element {
+  return (
+    <div
+      className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}`}
+      onDoubleClick={onPlay}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onPlay();
+        }
+      }}
+    >
+      {index !== undefined && <span className="track-index">{index + 1}</span>}
+
+      <button className="track-art-button" type="button" onClick={onPlay} title="Play">
+        <Cover track={track} size={compact ? 38 : 44} />
+        <span className="track-art-overlay">
+          {active && playing ? (
+            <span className="eq" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
+            </svg>
+          )}
+        </span>
+      </button>
+
+      <div className="track-meta">
+        <span className="track-title">{track.title}</span>
+        <span className="track-artist">{artistLine(track.artists)}</span>
+      </div>
+
+      {onLike && (
+        <button
+          className={`track-like${liked ? " is-liked" : ""}`}
+          type="button"
+          title={liked ? "Remove from library" : "Save to library"}
+          onClick={onLike}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill={liked ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" aria-hidden>
+            <path d="M12 19.2s-7.4-4.4-7.4-9.1a4 4 0 0 1 7.4-2.3 4 4 0 0 1 7.4 2.3c0 4.7-7.4 9.1-7.4 9.1Z" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}

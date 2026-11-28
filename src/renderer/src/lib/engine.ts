@@ -1,0 +1,536 @@
+import type { LyricsResult, SourceId, Track } from "../../../shared/types";
+import { extractAccent, fallbackAccent, type Accent } from "./accent";
+import { clamp } from "./format";
+
+export type ViewId = "home" | "search" | "library" | "settings";
+export type Backdrop = "art" | "dim" | "solid" | "glass";
+export type Repeat = "off" | "all" | "one";
+
+export interface Config {
+  backdrop: Backdrop;
+  lyricsBackdrop: Backdrop;
+  blur: number;
+  radius: number;
+  motion: boolean;
+  accentFromArt: boolean;
+  volume: number;
+  muted: boolean;
+  /** queue panel visible */
+  panel: boolean;
+}
+
+export interface MirageState {
+  view: ViewId;
+  config: Config;
+  queue: Track[];
+  index: number;
+  track: Track | null;
+  playing: boolean;
+  buffering: boolean;
+  position: number;
+  duration: number;
+  shuffle: boolean;
+  repeat: Repeat;
+  accent: Accent;
+
+  recent: Track[];
+  liked: Track[];
+
+  query: string;
+  source: SourceId;
+  results: Track[];
+  searching: boolean;
+  searchError: string | null;
+
+  lyrics: LyricsResult | null;
+  lyricsLoading: boolean;
+
+  error: string | null;
+  engine: string;
+  nowPlayingOpen: boolean;
+  paletteOpen: boolean;
+}
+
+const CONFIG_KEY = "mirage:config:v1";
+const RECENT_KEY = "mirage:recent:v1";
+const LIKED_KEY = "mirage:liked:v1";
+const MAX_RECENT = 24;
+
+const DEFAULT_CONFIG: Config = {
+  backdrop: "art",
+  lyricsBackdrop: "art",
+  blur: 90,
+  radius: 18,
+  motion: true,
+  accentFromArt: true,
+  volume: 0.85,
+  muted: false,
+  panel: false,
+};
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // quota or private mode - the app keeps working, it just forgets
+  }
+}
+
+function sameTrack(a: Track | null, b: Track | null): boolean {
+  return !!a && !!b && a.id === b.id && a.source === b.source;
+}
+
+class MirageEngine {
+  private state: MirageState;
+  private listeners = new Set<() => void>();
+  private audio: HTMLAudioElement;
+  private loadToken = 0;
+  private accentToken = 0;
+  private saveTimer: number | null = null;
+
+  constructor() {
+    const config = { ...DEFAULT_CONFIG, ...readJson<Partial<Config>>(CONFIG_KEY, {}) };
+    const recent = readJson<Track[]>(RECENT_KEY, []).slice(0, MAX_RECENT);
+    const liked = readJson<Track[]>(LIKED_KEY, []);
+
+    this.state = {
+      view: "home",
+      config,
+      queue: [],
+      index: -1,
+      track: null,
+      playing: false,
+      buffering: false,
+      position: 0,
+      duration: 0,
+      shuffle: false,
+      repeat: "off",
+      accent: fallbackAccent("mirage"),
+      recent,
+      liked,
+      query: "",
+      source: "ytmusic",
+      results: [],
+      searching: false,
+      searchError: null,
+      lyrics: null,
+      lyricsLoading: false,
+      error: null,
+      engine: "checking",
+      nowPlayingOpen: false,
+      paletteOpen: false,
+    };
+
+    this.audio = new Audio();
+    this.audio.preload = "auto";
+    this.audio.volume = config.muted ? 0 : config.volume;
+    this.bindAudio();
+    void this.loadEngineInfo();
+  }
+
+  /* ----------------------------------------------------------
+     subscription
+     ---------------------------------------------------------- */
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): MirageState => this.state;
+
+  private set(patch: Partial<MirageState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  /* ----------------------------------------------------------
+     audio wiring
+     ---------------------------------------------------------- */
+
+  private bindAudio(): void {
+    const audio = this.audio;
+
+    audio.addEventListener("timeupdate", () => {
+      if (audio.readyState === 0) return;
+      this.set({ position: audio.currentTime * 1000 });
+    });
+
+    audio.addEventListener("durationchange", () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        this.set({ duration: audio.duration * 1000 });
+      }
+    });
+
+    audio.addEventListener("playing", () => {
+      this.set({ playing: true, buffering: false });
+    });
+
+    audio.addEventListener("pause", () => {
+      this.set({ playing: false });
+    });
+
+    audio.addEventListener("waiting", () => {
+      this.set({ buffering: true });
+    });
+
+    audio.addEventListener("ended", () => {
+      void this.handleEnded();
+    });
+
+    audio.addEventListener("error", () => {
+      // a stream URL that expired mid-track is the common case here; the
+      // queue skips rather than parking on a dead player
+      if (!this.state.track) return;
+      this.set({ playing: false, buffering: false, error: "Playback failed - skipping." });
+      void this.next(true);
+    });
+  }
+
+  private async handleEnded(): Promise<void> {
+    if (this.state.repeat === "one") {
+      this.audio.currentTime = 0;
+      try {
+        await this.audio.play();
+      } catch {
+        /* the next user gesture will resume */
+      }
+      return;
+    }
+    await this.next(true);
+  }
+
+  /* ----------------------------------------------------------
+     playback
+     ---------------------------------------------------------- */
+
+  async play(track: Track, queue?: Track[]): Promise<void> {
+    const nextQueue = queue && queue.length ? queue : this.state.queue;
+    const index = nextQueue.findIndex(
+      (item) => item.id === track.id && item.source === track.source
+    );
+
+    this.set({
+      queue: nextQueue,
+      index: index >= 0 ? index : 0,
+      track,
+      position: 0,
+      duration: track.durationMs,
+      buffering: true,
+      error: null,
+      lyrics: null,
+    });
+
+    await this.load(track);
+  }
+
+  private async load(track: Track): Promise<void> {
+    const token = ++this.loadToken;
+    try {
+      const { url } = await window.mirage.stream(track);
+      if (token !== this.loadToken) return;
+
+      this.audio.src = url;
+      this.audio.volume = this.state.config.muted ? 0 : this.state.config.volume;
+      await this.audio.play();
+      if (token !== this.loadToken) return;
+
+      this.set({ playing: true, buffering: false, error: null });
+      this.pushRecent(track);
+      void this.refreshAccent(track);
+      void this.loadLyrics(track);
+    } catch (err) {
+      if (token !== this.loadToken) return;
+      const message = err instanceof Error ? err.message : String(err);
+      this.set({
+        playing: false,
+        buffering: false,
+        error: `Could not play "${track.title}" - ${message}`,
+      });
+    }
+  }
+
+  async toggle(): Promise<void> {
+    const { track, playing } = this.state;
+
+    if (!track) {
+      const seed = this.state.recent[0] || this.state.results[0];
+      if (seed) await this.play(seed, this.state.results);
+      return;
+    }
+
+    if (playing) {
+      this.audio.pause();
+      this.set({ playing: false });
+      return;
+    }
+
+    // the element lost its source (track ended, stream expired): reload
+    if (!this.audio.src) {
+      await this.load(track);
+      return;
+    }
+
+    try {
+      await this.audio.play();
+      this.set({ playing: true });
+    } catch {
+      await this.load(track);
+    }
+  }
+
+  async next(auto = false): Promise<void> {
+    const { queue, index, repeat } = this.state;
+    if (!queue.length) return;
+
+    if (this.state.shuffle && queue.length > 1) {
+      let pick = index;
+      for (let attempt = 0; attempt < 8 && pick === index; attempt += 1) {
+        pick = Math.floor(Math.random() * queue.length);
+      }
+      await this.play(queue[pick], queue);
+      return;
+    }
+
+    const last = index >= queue.length - 1;
+    if (last && auto && repeat === "off") {
+      this.audio.pause();
+      this.set({ playing: false, position: 0 });
+      return;
+    }
+
+    const target = last ? 0 : index + 1;
+    await this.play(queue[target], queue);
+  }
+
+  async prev(): Promise<void> {
+    // standard behaviour: a few seconds in, "previous" restarts the track
+    if (this.audio.currentTime > 3) {
+      this.seek(0);
+      return;
+    }
+    const { queue, index } = this.state;
+    if (!queue.length) return;
+    const target = index <= 0 ? queue.length - 1 : index - 1;
+    await this.play(queue[target], queue);
+  }
+
+  seek(ms: number): void {
+    const duration = Number.isFinite(this.audio.duration)
+      ? this.audio.duration * 1000
+      : this.state.duration;
+    const target = clamp(ms, 0, Math.max(0, duration));
+    if (Number.isFinite(this.audio.duration)) {
+      this.audio.currentTime = target / 1000;
+    }
+    this.set({ position: target });
+  }
+
+  nudge(seconds: number): void {
+    this.seek(this.state.position + seconds * 1000);
+  }
+
+  setVolume(value: number): void {
+    const volume = clamp(value, 0, 1);
+    this.audio.volume = volume;
+    this.audio.muted = false;
+    this.set({ config: { ...this.state.config, volume, muted: false } });
+    this.persistConfig();
+  }
+
+  toggleMute(): void {
+    const muted = !this.state.config.muted;
+    this.audio.muted = muted;
+    this.set({ config: { ...this.state.config, muted } });
+    this.persistConfig();
+  }
+
+  toggleShuffle(): void {
+    this.set({ shuffle: !this.state.shuffle });
+  }
+
+  cycleRepeat(): void {
+    const order: Repeat[] = ["off", "all", "one"];
+    const nextIndex = (order.indexOf(this.state.repeat) + 1) % order.length;
+    this.set({ repeat: order[nextIndex] });
+  }
+
+  /* ----------------------------------------------------------
+     search
+     ---------------------------------------------------------- */
+
+  setQuery(query: string): void {
+    this.set({ query });
+  }
+
+  setSource(source: SourceId): void {
+    if (source === this.state.source) return;
+    this.set({ source, results: [], searchError: null });
+    if (this.state.query.trim()) void this.search(this.state.query);
+  }
+
+  async search(query: string): Promise<void> {
+    const trimmed = query.trim();
+    this.set({ query, searchError: null });
+
+    if (!trimmed) {
+      this.set({ results: [], searching: false, searchError: null });
+      return;
+    }
+
+    this.set({ searching: true });
+    const source = this.state.source;
+    try {
+      const results = await window.mirage.search(trimmed, 30, source);
+      // a slower earlier query must not overwrite a newer one
+      if (this.state.query.trim() !== trimmed || this.state.source !== source) return;
+      this.set({ results, searching: false, searchError: null });
+    } catch (err) {
+      if (this.state.query.trim() !== trimmed || this.state.source !== source) return;
+      const message = err instanceof Error ? err.message : String(err);
+      this.set({ searching: false, searchError: message, results: [] });
+    }
+  }
+
+  /* ----------------------------------------------------------
+     lyrics
+     ---------------------------------------------------------- */
+
+  private async loadLyrics(track: Track): Promise<void> {
+    this.set({ lyricsLoading: true });
+    try {
+      const result = await window.mirage.lyrics(
+        track.title,
+        track.artists[0] || "",
+        track.durationMs
+      );
+      if (!sameTrack(this.state.track, track)) return;
+      this.set({ lyrics: result, lyricsLoading: false });
+    } catch {
+      if (!sameTrack(this.state.track, track)) return;
+      this.set({ lyrics: null, lyricsLoading: false });
+    }
+  }
+
+  /* ----------------------------------------------------------
+     accent
+     ---------------------------------------------------------- */
+
+  private async refreshAccent(track: Track): Promise<void> {
+    const token = ++this.accentToken;
+    const seed = `${track.title}::${track.artists[0] || ""}`;
+
+    if (!this.state.config.accentFromArt) {
+      this.set({ accent: fallbackAccent(seed) });
+      return;
+    }
+
+    const accent = await extractAccent(track.artUrl, seed);
+    if (token !== this.accentToken) return;
+    this.set({ accent });
+  }
+
+  /* ----------------------------------------------------------
+     library
+     ---------------------------------------------------------- */
+
+  private pushRecent(track: Track): void {
+    const recent = [
+      track,
+      ...this.state.recent.filter(
+        (item) => !(item.id === track.id && item.source === track.source)
+      ),
+    ].slice(0, MAX_RECENT);
+    this.set({ recent });
+    writeJson(RECENT_KEY, recent);
+  }
+
+  isLiked(track: Track | null): boolean {
+    if (!track) return false;
+    return this.state.liked.some(
+      (item) => item.id === track.id && item.source === track.source
+    );
+  }
+
+  toggleLike(track: Track): void {
+    const exists = this.state.liked.some(
+      (item) => item.id === track.id && item.source === track.source
+    );
+    const liked = exists
+      ? this.state.liked.filter(
+          (item) => !(item.id === track.id && item.source === track.source)
+        )
+      : [track, ...this.state.liked];
+    this.set({ liked });
+    writeJson(LIKED_KEY, liked);
+  }
+
+  clearHistory(): void {
+    this.set({ recent: [], liked: [] });
+    writeJson(RECENT_KEY, []);
+    writeJson(LIKED_KEY, []);
+  }
+
+  /* ----------------------------------------------------------
+     ui
+     ---------------------------------------------------------- */
+
+  setView(view: ViewId): void {
+    this.set({ view });
+  }
+
+  setConfig(patch: Partial<Config>): void {
+    const config = { ...this.state.config, ...patch };
+    this.set({ config });
+    if (patch.volume !== undefined) this.audio.volume = config.muted ? 0 : config.volume;
+    if (patch.muted !== undefined) this.audio.muted = config.muted;
+    this.persistConfig();
+    if (patch.accentFromArt !== undefined && this.state.track) {
+      void this.refreshAccent(this.state.track);
+    }
+  }
+
+  private persistConfig(): void {
+    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      writeJson(CONFIG_KEY, this.state.config);
+      this.saveTimer = null;
+    }, 250);
+  }
+
+  setNowPlaying(open: boolean): void {
+    this.set({ nowPlayingOpen: open });
+  }
+
+  setPalette(open: boolean): void {
+    this.set({ paletteOpen: open });
+  }
+
+  clearError(): void {
+    this.set({ error: null });
+  }
+
+  private async loadEngineInfo(): Promise<void> {
+    try {
+      const info = await window.mirage.engineInfo();
+      this.set({ engine: info.version });
+    } catch {
+      this.set({ engine: "unavailable" });
+    }
+  }
+}
+
+export const engine = new MirageEngine();
