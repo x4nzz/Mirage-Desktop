@@ -66,7 +66,9 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
       "--dump-single-json",
       "--skip-download",
     ],
-    { timeoutMs: 25_000, youtube: true }
+    // search is metadata only - flat-playlist never touches a player, so one
+    // client is enough and the ladder would just be three extra spawns
+    { timeoutMs: 25_000, youtube: true, client: "android_vr" }
   );
 
   const payload = JSON.parse(out) as { entries?: FlatEntry[] };

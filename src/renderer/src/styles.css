@@ -1,34 +1,54 @@
 /* ============================================================
    Mirage Desktop
    ------------------------------------------------------------
-   One rule, taken from Apple's Liquid Glass guidance and from
-   how Vitrine and chroma.pq actually apply it:
+   Type is DM Sans, bundled, at Apple Music's scale: 13px body,
+   26px page title. Small type is not an accident - a music client
+   is a list, and 15px rows read like a marketing page.
 
-     glass belongs to the control layer.
-     content is bare. one material per surface. no nested fills.
-     no borders - a hairline at 6% white, nothing more.
+   The player floats. It is a 56px pill 20px off the floor, not a
+   docked bar, because a docked bar steals a strip of the window
+   and makes every list feel like it is being crushed.
 
-   Everything below follows from that. The sidebar and the player
-   are glass because they are navigation. The library, the search
-   results and the lyrics have no surface at all - they sit on the
-   album art bed and let the type carry them.
+   Glass belongs to the control layer. Content is bare.
    ============================================================ */
 
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("./fonts/dmsans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("./fonts/dmsans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
-  --accent: #7c5cff;
-  --accent-rgb: 124, 92, 255;
-  --accent-2: #4ad9ff;
-  --accent2-rgb: 74, 217, 255;
+  --accent: #ff7a59;
+  --accent-rgb: 255, 122, 89;
+  --accent-2: #ffb86b;
+  --accent2-rgb: 255, 184, 107;
 
   --blur: 90px;
-  --radius: 18px;
+  --radius: 14px;
 
-  --bg: #0a0a0c;
-  --bg-2: #0f0f12;
+  --bg: #0b0a09;
+  --bg-2: #121110;
 
   --text: #ffffff;
-  --sub: rgba(255, 255, 255, 0.6);
-  --sub-2: rgba(255, 255, 255, 0.38);
+  --sub: rgba(255, 255, 255, 0.56);
+  --sub-2: rgba(255, 255, 255, 0.34);
 
   --glass: rgba(255, 255, 255, 0.055);
   --glass-strong: rgba(255, 255, 255, 0.085);
@@ -37,26 +57,40 @@
   --hairline-strong: rgba(255, 255, 255, 0.12);
   --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  /* three radii, not one. a pane, a row and a piece of art are different
-     objects and rounding them identically is what makes a shell read as
-     a template rather than a room. */
-  --radius-row: 10px;
-  --radius-art: 8px;
+  /* Apple Music's three radii, which is the whole reason its lists read as
+     one object: art is 5-10px, a row is 6px, a nav item is 8px. */
+  --radius-row: 6px;
+  --radius-art: 7px;
+  --radius-art-lg: 10px;
+  --radius-nav: 8px;
 
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.36);
   --shadow-lift: 0 28px 70px rgba(0, 0, 0, 0.5);
 
   --ease: cubic-bezier(0.34, 1.32, 0.64, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
   --fast: 160ms;
 
-  --font: "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display",
-    "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
 
-  --titlebar: 40px;
-  --player: 92px;
-  --sidebar: 236px;
-  --panel: 304px;
+  /* the type scale, straight off the reference: 13px body is the floor */
+  --t-header: 700 34px / 40px var(--font);
+  --t-title: 700 26px / 32px var(--font);
+  --t-title-2: 700 22px / 26px var(--font);
+  --t-shelf: 700 17px / 22px var(--font);
+  --t-body: 400 13px / 18px var(--font);
+  --t-body-med: 500 13px / 18px var(--font);
+  --t-body-bold: 600 13px / 18px var(--font);
+  --t-callout: 400 12px / 16px var(--font);
+  --t-callout-med: 500 12px / 16px var(--font);
+  --t-caption: 500 11px / 14px var(--font);
+
+  --titlebar: 38px;
+  --player: 76px;
+  --pill: 56px;
+  --sidebar: 260px;
+  --panel: 300px;
 }
 
 * {
@@ -137,7 +171,7 @@ p {
   background-image: var(--art, none);
   background-size: cover;
   background-position: center;
-  filter: blur(var(--blur)) saturate(var(--bed-sat, 220%)) brightness(0.52);
+  filter: blur(var(--blur)) saturate(var(--bed-sat, 135%)) brightness(0.34);
   transform: scale(1.12);
   transition: opacity 700ms var(--ease-out), filter 700ms var(--ease-out);
 }
@@ -185,15 +219,15 @@ p {
   background:
     radial-gradient(
       85% 60% at 12% -10%,
-      rgba(var(--accent-rgb), 0.26),
+      rgba(var(--accent-rgb), 0.1),
       transparent 64%
     ),
     radial-gradient(
       70% 55% at 96% 4%,
-      rgba(var(--accent2-rgb), 0.16),
+      rgba(var(--accent2-rgb), 0.06),
       transparent 62%
     ),
-    linear-gradient(180deg, rgba(10, 10, 12, 0.24), rgba(10, 10, 12, 0.48) 58%, rgba(10, 10, 12, 0.7));
+    linear-gradient(180deg, rgba(8, 8, 10, 0.52), rgba(8, 8, 10, 0.74) 58%, rgba(8, 8, 10, 0.9));
   transition: background 700ms var(--ease-out);
 }
 
@@ -1561,30 +1595,36 @@ p {
 
 /* ------------------------------------------------------------
    now playing / lyrics overlay
-   ------------------------------------------------------------ */
+   ------------------------------------------------------------
+   Full-bleed, two columns: the record on the left, the words on the
+   right. The art is sized off viewport HEIGHT, not width, because a
+   square pinned to a wide window grows past the fold and gets
+   clipped by the header. Everything above the veil sits on its own
+   stacking context so the page behind it can never show through a
+   control. */
 
 .now-playing {
   position: fixed;
   inset: 0;
   z-index: 300;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 18px 30px 30px;
-  overflow: hidden;
-  animation: np-in 360ms var(--ease-out) both;
+  padding: 12px 34px 22px;
+  animation: np-in 300ms var(--ease-out) both;
 }
 
 @keyframes np-in {
   from {
     opacity: 0;
-    transform: scale(0.99);
   }
 }
 
 .art-bed-stack {
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
 }
@@ -1606,24 +1646,30 @@ p {
 .np-veil {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 1;
+  pointer-events: none;
   background:
     radial-gradient(
-      120% 80% at 50% 20%,
-      rgba(var(--accent-rgb), 0.16),
-      transparent 62%
+      100% 90% at 22% 30%,
+      rgba(var(--accent-rgb), 0.1),
+      transparent 60%
     ),
-    linear-gradient(180deg, rgba(8, 8, 10, 0.4), rgba(8, 8, 10, 0.78));
+    linear-gradient(
+      180deg,
+      rgba(7, 7, 9, 0.965) 0%,
+      rgba(7, 7, 9, 0.98) 55%,
+      rgba(7, 7, 9, 0.995) 100%
+    );
   transition: background 600ms var(--ease-out);
 }
 
 .now-playing.backdrop-dim .art-bed-layer {
-  filter: blur(110px) saturate(190%) brightness(0.3);
-  opacity: 0.6;
+  filter: blur(110px) saturate(190%) brightness(0.28);
+  opacity: 0.55;
 }
 
 .now-playing.backdrop-dim .np-veil {
-  background: linear-gradient(180deg, rgba(6, 6, 8, 0.66), rgba(6, 6, 8, 0.9));
+  background: linear-gradient(180deg, rgba(6, 6, 8, 0.8), rgba(6, 6, 8, 0.96));
 }
 
 .now-playing.backdrop-solid .art-bed-layer {
@@ -1635,269 +1681,33 @@ p {
 }
 
 .now-playing.backdrop-glass .art-bed-layer {
-  filter: blur(130px) saturate(180%) brightness(0.4);
+  filter: blur(130px) saturate(180%) brightness(0.38);
 }
 
 .now-playing.backdrop-glass .np-veil {
-  background: rgba(9, 9, 12, 0.6);
+  background: rgba(9, 9, 12, 0.66);
   backdrop-filter: blur(46px) saturate(150%);
   -webkit-backdrop-filter: blur(46px) saturate(150%);
 }
 
-.np-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.np-close,
-.np-mode {
-  width: 38px;
-  height: 38px;
+.np-close {
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
+  border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  color: #ffffff;
-  transition: background-color 180ms ease, transform 180ms var(--ease);
-}
-
-.np-close:hover,
-.np-mode:hover {
-  background: rgba(255, 255, 255, 0.15);
-  transform: scale(1.05);
-}
-
-.np-mode.is-on {
-  background: #ffffff;
-  color: #08090d;
-}
-
-.np-head-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.np-kicker {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.np-source {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.38);
-}
-
-.np-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px 0;
-}
-
-.np-cover-wrap {
-  display: grid;
-  place-items: center;
-  animation: cover-in 460ms var(--ease-out) both;
-}
-
-@keyframes cover-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(10px);
-  }
-}
-
-/* ------------------------------------------------------------
-   the cover stage
-   ------------------------------------------------------------
-   The only ambient motion in the app, and it lives here because
-   this is the one screen opened to look at something. The plate
-   crossfades on a track change and the image inside it drifts on
-   a 54 second alternate, so a still cover never reads as a
-   screenshot pasted into a window.
-   ------------------------------------------------------------ */
-
-.art-stage {
-  position: relative;
-  width: min(52vh, 480px);
-  aspect-ratio: 1;
-  flex: 0 0 auto;
-  animation: stage-in 520ms var(--ease-out) both;
-}
-
-.art-stage.is-clickable {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.art-halo {
-  position: absolute;
-  inset: -20%;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    50% 50% at 50% 56%,
-    rgba(var(--accent-rgb), 0.46),
-    transparent 72%
-  );
-  filter: blur(46px);
-  opacity: 0.8;
-  transition: background 800ms var(--ease-out);
+.np-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
 
-.art-plate {
-  position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
-  box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.6),
-    0 1px 0 rgba(255, 255, 255, 0.08) inset;
-  transform: translateZ(0);
-}
-
-.art-plate.is-live {
-  animation: plate-in 620ms var(--ease-out) both;
-}
-
-.art-plate.is-leaving {
-  animation: plate-out 1050ms var(--ease-out) both;
-}
-
-.art-plate-image {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform-origin: 50% 46%;
-}
-
-.art-plate.is-live .art-plate-image {
-  animation: art-drift 54s ease-in-out infinite alternate;
-}
-
-@keyframes art-drift {
-  from {
-    transform: scale(1.03) translate3d(0, 0, 0);
-  }
-  to {
-    transform: scale(1.12) translate3d(-2.1%, -1.4%, 0);
-  }
-}
-
-@keyframes plate-in {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-}
-
-@keyframes plate-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes stage-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.97);
-  }
-}
-
-.np-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.np-titles {
-  text-align: center;
-  max-width: min(720px, 100%);
-}
-
-.np-title {
-  font-size: clamp(20px, 2.1vw, 28px);
-  font-weight: 780;
-  letter-spacing: -0.036em;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.np-artist {
-  margin-top: 3px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.56);
-}
-
-.np-progress-row {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: min(620px, 100%);
-}
-
-.np-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.np-button {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  color: #ffffff;
-  transition: background-color 180ms ease, transform 180ms var(--ease);
-}
-
-.np-button:hover {
-  background: rgba(255, 255, 255, 0.15);
-  transform: scale(1.05);
-}
-
-.np-button.is-on {
-  color: var(--accent-2);
-}
-
-.np-play {
-  width: 58px;
-  height: 58px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #08090d;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
-  transition: transform 180ms var(--ease);
-}
-
-.np-play:hover {
-  transform: scale(1.05);
-}
 
 /* ------------------------------------------------------------
    lyrics - content layer, so no surface at all
@@ -2011,8 +1821,8 @@ p {
     90deg,
     #ffffff 0%,
     #ffffff calc(var(--fill, 0%) - 2.5%),
-    rgba(255, 255, 255, 0.42) var(--fill, 0%),
-    rgba(255, 255, 255, 0.42) 100%
+    rgba(255, 255, 255, 0.58) var(--fill, 0%),
+    rgba(255, 255, 255, 0.58) 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -2445,17 +2255,12 @@ p {
    Type, the theme picker, the DJ console.
    ============================================================ */
 
-/* SF first. Windows machines that have it installed get the real
-   thing; the rest fall through to Inter and then to Segoe Variable,
-   which is the closest system face to SF on a stock box. */
-:root {
-  --font: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
-    "Inter Variable", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui,
-    sans-serif;
-}
-
+/* One face, bundled. A music client that swaps typefaces per machine is
+   three different products with one installer; DM Sans ships in the
+   renderer so every window renders the same width, the same weights and
+   the same numbers. */
 body {
-  font-feature-settings: "ss01" 1, "cv05" 1, "cv11" 1;
+  font-feature-settings: "ss01" 1;
 }
 
 .view-title,
@@ -3177,4 +2982,1161 @@ body {
   -webkit-appearance: none;
   background: transparent;
   box-shadow: none;
+}
+
+/* ============================================================
+   0.4 - the density pass
+   ------------------------------------------------------------
+   The reference client is a list, not a landing page. Everything
+   below exists to pull the app away from "hero + cards + gaps"
+   and toward "rows, 13px type, 6px radii, and air only where it
+   separates two ideas".
+   ============================================================ */
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 6px 0 26px;
+  padding: 0 2px;
+}
+
+.page-title,
+.view-title {
+  font: var(--t-title);
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  color: var(--text);
+  margin: 0;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.round-play {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0a0a0c;
+  transition: transform 140ms var(--ease-out), opacity 140ms ease;
+}
+
+.round-play:hover {
+  transform: scale(1.05);
+}
+
+.round-play:active {
+  transform: scale(0.97);
+}
+
+/* --- shelves ------------------------------------------------- */
+
+.shelf {
+  margin: 0 0 26px;
+}
+
+.shelf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 12px;
+  padding: 0 2px;
+}
+
+.shelf-title {
+  font: var(--t-shelf);
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  color: var(--text);
+  margin: 0;
+}
+
+.shelf-more {
+  font: var(--t-callout-med);
+  color: var(--sub);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.shelf-more:hover {
+  color: var(--text);
+}
+
+/* --- the three-column link grid ------------------------------ */
+
+.link-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 24px;
+}
+
+@media (max-width: 1080px) {
+  .link-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 5px 8px 5px 5px;
+  margin: 0 -5px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.link-row:hover {
+  background: var(--tracklist-hover, rgba(255, 255, 255, 0.06));
+}
+
+.link-row.is-active .link-title {
+  color: rgb(var(--accent-rgb));
+}
+
+.link-art {
+  position: relative;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.link-art-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.42);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.link-row:hover .link-art-play,
+.link-row.is-active .link-art-play {
+  opacity: 1;
+}
+
+.link-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.link-title {
+  font: var(--t-body-med);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.004em;
+}
+
+.link-sub {
+  font: var(--t-callout);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- art shelf ----------------------------------------------- */
+
+.art-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 22px 18px;
+}
+
+.art-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.art-card-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-art-lg);
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+
+.art-card:hover .art-card-art {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.46);
+}
+
+.art-card-cover {
+  display: block;
+}
+
+.art-card-play {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 160ms ease, transform 160ms var(--ease-out);
+}
+
+.art-card:hover .art-card-play {
+  opacity: 1;
+  transform: none;
+}
+
+.art-card-title {
+  font: var(--t-body-med);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.art-card-sub {
+  font: var(--t-callout);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- sources as a row, not a marketing block ----------------- */
+
+.source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 2px 24px;
+}
+
+.source-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px 8px 5px;
+  margin: 0 -5px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.source-cell:hover {
+  background: var(--tracklist-hover, rgba(255, 255, 255, 0.06));
+}
+
+.source-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.source-dot.is-live {
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5);
+}
+
+.source-cell-name {
+  font: var(--t-body-med);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.source-cell-note {
+  font: var(--t-callout);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 2px;
+}
+
+.empty-line p {
+  margin: 0;
+  font: var(--t-body);
+  color: var(--sub);
+  max-width: 54ch;
+}
+
+/* --- the player pill ----------------------------------------- */
+
+.pbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  height: var(--pill);
+  margin: 0 10px 12px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background-color: rgba(20, 19, 18, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.07),
+    rgba(255, 255, 255, 0.015)
+  );
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 18px 44px rgba(0, 0, 0, 0.46);
+}
+
+.pbar-left,
+.pbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pbar-right {
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.pbar-cover {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+}
+
+.pbar-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0;
+}
+
+.pbar-title {
+  font: var(--t-body-med);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.004em;
+}
+
+.pbar-artist {
+  font: var(--t-caption);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pbar-center {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pbar-transport {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pbar-btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.pbar-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.pbar-btn.is-on {
+  color: rgb(var(--accent-rgb));
+}
+
+.pbar-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.pbar-btn:disabled:hover {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.pbar-play {
+  width: 32px;
+  height: 32px;
+  margin: 0 4px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0a0a0c;
+  cursor: pointer;
+  transition: transform 130ms var(--ease-out);
+}
+
+.pbar-play:hover {
+  transform: scale(1.06);
+}
+
+.pbar-play:active {
+  transform: scale(0.96);
+}
+
+/* the scrubber is a hairline welded to the top edge of the pill: present,
+   never in the way, and it thickens when you go looking for it */
+
+.pbar-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+  pointer-events: none;
+}
+
+.pbar-time {
+  display: none;
+  font: var(--t-caption);
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbar-scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  width: 100%;
+  height: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 999px;
+  transition: height 140ms var(--ease-out);
+}
+
+.pbar:hover .pbar-progress {
+  top: -1px;
+  height: 4px;
+}
+
+.pbar:hover .pbar-scrub {
+  height: 4px;
+}
+
+.pbar-scrub::-webkit-slider-runnable-track {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.82) 0,
+    rgba(255, 255, 255, 0.82) var(--progress, 0%),
+    rgba(255, 255, 255, 0.14) var(--progress, 0%),
+    rgba(255, 255, 255, 0.14) 100%
+  );
+}
+
+.pbar-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -3px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.pbar:hover .pbar-scrub::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.pbar-volume {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pbar-volume-slider {
+  width: 0;
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: width 200ms var(--ease-out), opacity 160ms ease;
+}
+
+.pbar-volume:hover .pbar-volume-slider,
+.pbar-volume-slider:focus-visible {
+  width: 74px;
+  flex: 0 1 74px;
+  opacity: 1;
+}
+
+.pbar-volume-slider::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+/* the like button lives next to the art, quiet until it is on */
+.pbar-like {
+  flex: 0 0 auto;
+}
+
+/* --- sidebar: a pane, not a floating card -------------------- */
+
+.sidebar {
+  gap: 14px;
+  padding: 12px 10px 10px;
+  border-radius: var(--radius);
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-nav);
+  background: transparent;
+  color: var(--text);
+  font: var(--t-body-med);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.nav-item svg {
+  color: rgb(var(--accent-rgb));
+  opacity: 0.92;
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.nav-item.is-active {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.nav-item-quiet svg {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.sidebar-heading {
+  font: var(--t-caption);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--sub-2);
+  text-transform: none;
+  padding: 0 9px;
+  margin-bottom: 6px;
+}
+
+.sidebar-section {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.sidebar-track {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 9px 4px 5px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.sidebar-track:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.sidebar-track.is-active {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.sidebar-track-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0;
+}
+
+.sidebar-track-title {
+  font: var(--t-callout-med);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-track.is-active .sidebar-track-title {
+  color: rgb(var(--accent-rgb));
+}
+
+.sidebar-track-artist {
+  font: var(--t-caption);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-empty {
+  font: var(--t-callout);
+  color: var(--sub-2);
+  padding: 0 9px;
+  margin: 0;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+}
+
+.engine-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-nav);
+  background: transparent;
+  color: var(--sub-2);
+  font: var(--t-caption);
+  cursor: pointer;
+}
+
+.engine-pill:hover {
+  color: var(--sub);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* ============================================================
+   now playing - the two-column stage
+   ------------------------------------------------------------
+   Art is square and sized off viewport height so it never runs
+   under the header or the transport. The words column is its own
+   scroll box with a mask, so lyrics fade at both edges instead of
+   spilling into the art.
+   ============================================================ */
+
+.np-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(28px, 4.6vw, 80px);
+  align-items: center;
+  padding: 4px 4px 8px;
+}
+
+.np-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  max-width: min(100%, calc(100vh - 320px));
+  max-height: 100%;
+  justify-self: end;
+  align-self: center;
+}
+
+.np-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.56),
+    0 6px 20px rgba(0, 0, 0, 0.38);
+}
+
+.np-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  animation: np-art-in 380ms var(--ease-out) both;
+}
+
+@keyframes np-art-in {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+
+.np-art-blank {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(142deg, rgba(var(--accent-rgb), 0.32), rgba(0, 0, 0, 0.3));
+}
+
+.np-titles {
+  text-align: left;
+  max-width: 100%;
+  margin-top: 18px;
+}
+
+.np-title {
+  font: var(--t-title-2);
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  line-height: 1.15;
+  color: var(--text);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-artist {
+  margin: 4px 0 0;
+  font: var(--t-body);
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-scrub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.np-time {
+  font: var(--t-caption);
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+  min-width: 32px;
+}
+
+.np-time:last-child {
+  text-align: right;
+}
+
+.np-scrub-row .scrub {
+  flex: 1;
+  min-width: 0;
+}
+
+.np-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.np-button {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.54);
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.np-button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.np-button.is-on {
+  color: rgb(var(--accent-rgb));
+}
+
+.np-play {
+  width: 50px;
+  height: 50px;
+  margin: 0 8px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0a0a0c;
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+  transition: transform 130ms var(--ease-out);
+}
+
+.np-play:hover {
+  transform: scale(1.05);
+}
+
+.np-play:active {
+  transform: scale(0.97);
+}
+
+.np-under {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.np-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.7);
+  font: var(--t-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.np-chip:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--text);
+}
+
+.np-chip.is-on {
+  color: rgb(var(--accent-rgb));
+}
+
+.np-right {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.np-right .lyrics {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+}
+
+@media (max-width: 1080px) {
+  .np-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+    overflow-y: auto;
+  }
+
+  .np-right {
+    display: none;
+  }
+
+  .np-left {
+    justify-self: center;
+    max-width: min(100%, 440px);
+  }
+}
+
+/* --- provider detection strip --------------------------------- */
+
+.provider-strip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 2px 0 16px;
+  padding: 9px 12px;
+  border-radius: var(--radius-row);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.provider-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.provider-dot.is-live {
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 9px rgba(var(--accent-rgb), 0.55);
+}
+
+.provider-name {
+  font: var(--t-body-med);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.provider-note {
+  font: var(--t-caption);
+  color: var(--sub-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.provider-apply {
+  margin-left: auto;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font: var(--t-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.provider-apply:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.provider-apply:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-select {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, 0.5) 50%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.5) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 28px;
+  cursor: pointer;
+}
+
+.model-select option {
+  background: #16161a;
+  color: #fff;
+}
+
+.model-refresh {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sub);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.model-refresh:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--text);
+}
+
+.model-custom {
+  margin-top: 6px;
+}
+
+/* --- equalizer ------------------------------------------------ */
+
+.eq-bank {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.eq-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+/* a vertical fader is a rotated horizontal range - the only way to get one
+   without shipping a slider widget.
+   `flex-basis` sets the main size in a column flex container, which is the
+   only height declaration a range input with a vertical writing-mode
+   actually respects. */
+.eq-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  flex: 0 0 74px;
+  width: 4px;
+  height: 74px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.eq-slider::-webkit-slider-runnable-track {
+  width: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.eq-label {
+  font: var(--t-caption);
+  color: var(--sub-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: var(--t-caption);
+  color: rgb(var(--accent-rgb));
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.scrub-compact {
+  flex: 0 0 140px;
+  width: 140px;
 }

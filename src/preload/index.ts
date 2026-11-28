@@ -7,9 +7,11 @@ import type {
   EngineInfo,
   LocalLibraryState,
   LyricsResult,
+  RpcActivity,
+  RpcStatus,
   SourceInfo,
   SpeakRequest,
-  StreamResult,
+  StreamReply,
   Track,
   Voice,
 } from "../shared/types";
@@ -25,7 +27,7 @@ const api = {
 
   sources: (): Promise<SourceInfo[]> => ipcRenderer.invoke("sources"),
 
-  stream: (track: Track): Promise<StreamResult> => ipcRenderer.invoke("stream", track),
+  stream: (track: Track): Promise<StreamReply> => ipcRenderer.invoke("stream", track),
 
   /** warm a stream without waiting for it - the engine calls this on hover */
   prefetch: (track: Track): Promise<boolean> => ipcRenderer.invoke("stream:prefetch", track),
@@ -47,6 +49,23 @@ const api = {
     speak: (request: SpeakRequest): Promise<{ audio: string; mime: string }> =>
       ipcRenderer.invoke("ai:speak", request),
     voices: (apiKey: string): Promise<Voice[]> => ipcRenderer.invoke("ai:voices", apiKey),
+    models: (baseUrl: string, apiKey: string): Promise<string[]> =>
+      ipcRenderer.invoke("ai:models", { baseUrl, apiKey }),
+  },
+
+  rpc: {
+    start: (clientId: string): Promise<RpcStatus> => ipcRenderer.invoke("rpc:start", clientId),
+    stop: (): Promise<RpcStatus> => ipcRenderer.invoke("rpc:stop"),
+    update: (activity: RpcActivity | null): Promise<RpcStatus> =>
+      ipcRenderer.invoke("rpc:update", activity),
+    status: (): Promise<RpcStatus> => ipcRenderer.invoke("rpc:status"),
+  },
+
+  engine: {
+    health: (): Promise<{ version: string; ageDays: number; path: string }> =>
+      ipcRenderer.invoke("engine:health"),
+    repair: (): Promise<{ ok: boolean; version: string; detail: string }> =>
+      ipcRenderer.invoke("engine:repair"),
   },
 
   pickLocalFolder: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:pick"),

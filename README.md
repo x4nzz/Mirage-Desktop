@@ -3,7 +3,7 @@
 A BitChord-shaped music player for the desktop. YouTube Music, SoundCloud and a
 folder on your own disk, in one queue, built in Liquid Glass.
 
-![status](https://img.shields.io/badge/version-0.3.0-7c5cff)
+![status](https://img.shields.io/badge/version-0.4.0-7c5cff)
 ![license](https://img.shields.io/badge/license-MIT-4ad9ff)
 
 ![Mirage Desktop](screenshots/home.png)
@@ -13,10 +13,28 @@ folder on your own disk, in one queue, built in Liquid Glass.
   <img src="screenshots/lyrics.png" width="49%" alt="Synced lyrics" />
 </p>
 
+<p align="center">
+  <img src="screenshots/playback.png" width="49%" alt="Playback settings" />
+  <img src="screenshots/discord.png" width="49%" alt="Discord presence" />
+</p>
+
 ## What it does
 
 - **Three sources, one queue.** YouTube Music and SoundCloud through `yt-dlp`.
   Local files through a tag reader with no native dependency.
+- **A real audio graph, not one `<audio>` tag.** Two decks share a fixed
+  pipeline - ten biquad filters, a loudness trim, a soft limiter, a master gain.
+  A track change is a fader move, so a crossfade is possible at all.
+- **Gapless, and crossfaded if you want it.** The next stream is resolved and
+  buffered fifteen seconds before the current one ends. The fade is equal-power,
+  `0`-`12` s, on track ends and on skips alike.
+- **Loudness matching.** SoundCloud uploads and local FLACs differ by 12 dB.
+  Each track is measured from its own signal for the first two seconds and
+  trimmed to a common level - no ReplayGain tag required, because most of these
+  sources do not ship one.
+- **10-band EQ and an output picker.** Biquad peaking and shelving filters,
+  ±12 dB. Route the app to a specific DAC with `setSinkId`, independent of the
+  Windows default.
 - **Fast artwork.** Deezer is asked first, at a CDN size that is already cached
   (`thumb` 128, `grid` 400, `full` 1000), and the bytes land on disk. The second
   look at a cover is a local read, not a network round trip.
@@ -29,9 +47,21 @@ folder on your own disk, in one queue, built in Liquid Glass.
 - **Six themes.** Mirage, Noir, Vitrine, Chroma, Ember, Slate. Each one is a bag
   of CSS custom properties, so switching is instant and nothing reloads. The
   accent still comes from the cover.
-- **A DJ that drives the player.** Bring your own OpenAI-compatible key. It can
-  search, queue, skip, set the volume, switch views and explain what it picked.
-  Speak to it with an ElevenLabs key if you have one.
+- **A DJ that drives the player.** Bring your own OpenAI-compatible key. Paste a
+  key and Mirage works out which provider it belongs to - Groq, OpenAI,
+  Anthropic, OpenRouter, Together, DeepSeek, Mistral, xAI, Fireworks, Cerebras,
+  Gemini or a local Ollama / LM Studio server - then picks a sensible model and
+  lists the rest. It can search, queue, skip, set the volume, switch views and
+  explain what it picked. Speak to it with an ElevenLabs key if you have one.
+- **Discord presence.** Optional, off by default. Mirage speaks Discord's local
+  IPC protocol directly - no library, no login. Paste an Application ID from the
+  developer portal and the card shows the track, the artist, the cover and a
+  live timer. Both lines are templates.
+- **The OS media card.** Windows SMTC, the volume flyout, the hardware media
+  keys and Bluetooth headphone buttons all work, with lock-screen artwork.
+- **A stream engine that repairs itself.** `yt-dlp` is downloaded into your
+  user data on first run and refreshed every five days in the background.
+  Settings has a Repair button for the day YouTube breaks something early.
 - **Accent from cover.** The artwork is sampled on a canvas and the winning
   colour tints the shell.
 - **Four backdrop modes**, `Ctrl+K` command palette, frameless window.
@@ -90,12 +120,20 @@ Or call the shim directly: `npm.cmd install`, `npm.cmd run dev`.
 ## Notes
 
 - No account or API key needed for YouTube Music, SoundCloud or local files.
-  Keys are only for the DJ and the voice.
+  Keys are only for the DJ, the voice and Discord presence.
 - AI keys are kept in the renderer's `localStorage`. They never leave your
   machine except in the request to the provider you configured.
 - Stream URLs are cached to disk and re-resolved on failure.
 - Artwork candidates under a 0.62 match score are rejected, so a video thumbnail
   is never replaced by a wrong album.
+- A track that will never play - a DRM-locked SoundCloud upload, a video deleted
+  between the search and the click - is skipped rather than reported, because
+  retrying it is a guaranteed second failure.
+- SoundCloud answers with HLS, so those streams go through `hls.js`. YouTube
+  hands out a plain file URL and plays directly.
+- `yt-dlp` is spawned with the shell's proxy environment removed. Chromium reads
+  the Windows proxy settings, not `http_proxy`, and a resolver and a player on
+  two different routes produce URLs that 403 on contact.
 
 ## License
 

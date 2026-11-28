@@ -237,3 +237,12 @@ export function IconSpark(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function IconRefresh(props: IconProps): JSX.Element {
+  return (
+    <svg {...base(props)} fill="none">
+      <path d="M20 12a8 8 0 1 1-2.6-5.9" strokeLinecap="round" />
+      <path d="M20 4.2V9h-4.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

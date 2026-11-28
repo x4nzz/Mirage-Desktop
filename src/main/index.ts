@@ -4,14 +4,16 @@ import { stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
-import type { SourceId, Track } from "../shared/types";
+import type { RpcActivity, SourceId, StreamReply, Track } from "../shared/types";
 import { artCacheSize, clearArtCache, serveArt } from "./artcache";
-import { chat, speak, voices, type ChatRequest, type SpeakRequest } from "./ai";
+import { chat, listModels, speak, voices, type ChatRequest, type ModelsRequest, type SpeakRequest } from "./ai";
 import { resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
+import { rpc } from "./rpc";
 import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
+import { isUnplayable } from "./sources/errors";
 import { prefetchStream, resolveStream, search, sourceInfo } from "./sources";
-import { binaryVersion, ensureBinary } from "./ytdlp";
+import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -186,7 +188,16 @@ ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: 
   );
 });
 
-ipcMain.handle("stream", async (_event, track: Track) => resolveStream(track));
+ipcMain.handle("stream", async (_event, track: Track): Promise<StreamReply> => {
+  try {
+    return await resolveStream(track);
+  } catch (error) {
+    if (isUnplayable(error)) {
+      return { unplayable: true, reason: error.message };
+    }
+    throw error;
+  }
+});
 
 ipcMain.handle("stream:prefetch", async (_event, track: Track) => {
   if (!track?.id) return false;
@@ -216,6 +227,27 @@ ipcMain.handle("art:clear", async () => {
 ipcMain.handle("ai:chat", async (_event, request: ChatRequest) => chat(request));
 ipcMain.handle("ai:speak", async (_event, request: SpeakRequest) => speak(request));
 ipcMain.handle("ai:voices", async (_event, apiKey: unknown) => voices(String(apiKey ?? "")));
+ipcMain.handle("ai:models", async (_event, request: ModelsRequest) => listModels(request));
+
+ipcMain.handle("rpc:start", async (_event, clientId: unknown) => {
+  rpc.start(String(clientId ?? ""));
+  return rpc.status();
+});
+
+ipcMain.handle("rpc:stop", async () => {
+  rpc.stop();
+  return rpc.status();
+});
+
+ipcMain.handle("rpc:update", async (_event, activity: RpcActivity | null) => {
+  rpc.setActivity(activity);
+  return rpc.status();
+});
+
+ipcMain.handle("rpc:status", async () => rpc.status());
+
+ipcMain.handle("engine:health", async () => engineHealth());
+ipcMain.handle("engine:repair", async () => forceUpdate());
 
 ipcMain.handle("local:pick", async () => {
   const target = mainWindow;
@@ -258,9 +290,11 @@ void app.whenReady().then(() => {
 
   // warm the engine in the background so the first search is not a
   // 30MB download in front of the user
-  ensureBinary().catch((err: Error) =>
-    console.warn("[yt-dlp] warmup failed:", err.message)
-  );
+  ensureBinary()
+    .then(() => maybeUpdate())
+    .catch((err: Error) =>
+      console.warn("[yt-dlp] warmup failed:", err.message)
+    );
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

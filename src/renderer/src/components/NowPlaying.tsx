@@ -1,22 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { engine } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { artistLine, formatTime } from "../lib/format";
 import { useMirage } from "../lib/useMirage";
-import { ArtBackdrop, ArtStage } from "./ArtStage";
+import { ArtBackdrop } from "./ArtStage";
 import { Lyrics } from "./Lyrics";
 import {
   IconChevronDown,
   IconHeart,
-  IconLyrics,
   IconNext,
   IconPause,
   IconPlay,
   IconPrev,
-  IconSpark,
+  IconRepeat,
+  IconRepeatOne,
+  IconShuffle,
 } from "./Icons";
-
-type Mode = "cover" | "lyrics";
 
 const SOURCE_LABEL: Record<string, string> = {
   ytmusic: "YouTube Music",
@@ -26,19 +25,16 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 /**
- * The full-screen view. Two modes, one overlay:
+ * The full-screen view.
  *
- *  cover  - the album art, drifting, on its own colour bed
- *  lyrics - the same bed, no art, type carrying everything
+ * Art on the left, lyrics on the right, transport under the art - the shape
+ * every serious client settled on, because it puts the two things you look at
+ * side by side instead of stacking them and leaving a dead half-screen.
  *
- * Glass belongs to the controls. The content layer has no surface at all -
- * no card, no panel, no slab. Only the buttons float.
+ * Glass belongs to the controls. The content layer has no surface at all.
  */
 export function NowPlaying(): JSX.Element | null {
   const s = useMirage();
-  const [mode, setMode] = useState<Mode>("cover");
-
-  const art = s.track ? s.track.artHi || s.track.artUrl : "";
 
   useEffect(() => {
     if (!s.nowPlayingOpen) return;
@@ -47,11 +43,6 @@ export function NowPlaying(): JSX.Element | null {
       if (event.key === "Escape") {
         event.preventDefault();
         engine.setNowPlaying(false);
-        return;
-      }
-      if (event.key.toLowerCase() === "l") {
-        event.preventDefault();
-        setMode((current) => (current === "lyrics" ? "cover" : "lyrics"));
       }
     };
 
@@ -59,23 +50,18 @@ export function NowPlaying(): JSX.Element | null {
     return () => window.removeEventListener("keydown", onKey);
   }, [s.nowPlayingOpen]);
 
-  useEffect(() => {
-    if (!s.nowPlayingOpen) return;
-    // opening the view on a track with lyrics usually means the user wants
-    // the words, but the cover stays the default until they say otherwise
-    setMode("cover");
-  }, [s.nowPlayingOpen]);
-
   if (!s.nowPlayingOpen || !s.track) return null;
 
+  const art = s.track.artHi || s.track.artFull || s.track.artUrl;
   const duration = s.duration || s.track.durationMs;
   const progress = duration > 0 ? Math.min(1, s.position / duration) : 0;
   const liked = engine.isLiked(s.track);
+  const remaining = Math.max(0, duration - s.position);
   const sourceLabel = SOURCE_LABEL[s.track.source] || s.track.source;
 
   return (
     <div
-      className={`now-playing mode-${mode} backdrop-${s.config.lyricsBackdrop}`}
+      className={`now-playing backdrop-${s.config.lyricsBackdrop}`}
       style={cssVars({ "--np-art": art ? `url("${art}")` : "none" })}
     >
       <ArtBackdrop art={art} />
@@ -88,115 +74,120 @@ export function NowPlaying(): JSX.Element | null {
           title="Close (Esc)"
           onClick={() => engine.setNowPlaying(false)}
         >
-          <IconChevronDown size={20} />
+          <IconChevronDown size={18} />
         </button>
 
-        <div className="np-head-meta">
-          <span className="np-kicker">
-            {mode === "lyrics" ? "Lyrics" : "Now playing"}
-          </span>
-          <span className="np-source">
-            {sourceLabel}
-            {s.track.album ? ` · ${s.track.album}` : ""}
-          </span>
-        </div>
+        <span className="np-kicker">
+          {sourceLabel}
+          {s.track.album ? ` · ${s.track.album}` : ""}
+        </span>
 
-        <button
-          className={`np-mode${mode === "lyrics" ? " is-on" : ""}`}
-          type="button"
-          title={mode === "lyrics" ? "Show cover" : "Show lyrics (L)"}
-          onClick={() => setMode(mode === "lyrics" ? "cover" : "lyrics")}
-        >
-          <IconLyrics size={17} />
-        </button>
+        <span className="np-head-spacer" aria-hidden />
       </header>
 
-      <div className="np-body">
-        {mode === "cover" ? (
-          <ArtStage
-            art={art}
-            title={s.track.title}
-            onActivate={() => setMode("lyrics")}
-          />
-        ) : (
+      <div className="np-stage">
+        <section className="np-left">
+          <div className="np-art">
+            {art ? (
+              <img src={art} alt="" draggable={false} />
+            ) : (
+              <div className="np-art-blank" aria-hidden />
+            )}
+          </div>
+
+          <div className="np-titles">
+            <h1 className="np-title">{s.track.title}</h1>
+            <p className="np-artist">
+              {artistLine(s.track.artists)}
+              {s.track.album ? ` — ${s.track.album}` : ""}
+            </p>
+          </div>
+
+          <div className="np-scrub-row">
+            <span className="np-time">{formatTime(s.position)}</span>
+            <input
+              className="scrub"
+              type="range"
+              min={0}
+              max={Math.max(1, duration)}
+              step={250}
+              value={Math.min(s.position, duration || 1)}
+              onChange={(event) => engine.seek(Number(event.target.value))}
+              style={cssVars({ "--progress": `${progress * 100}%` })}
+              aria-label="Seek"
+            />
+            <span className="np-time">-{formatTime(remaining)}</span>
+          </div>
+
+          <div className="np-controls">
+            <button
+              className={`np-button${s.shuffle ? " is-on" : ""}`}
+              type="button"
+              title="Shuffle"
+              onClick={() => engine.toggleShuffle()}
+            >
+              <IconShuffle size={19} />
+            </button>
+
+            <button
+              className="np-button"
+              type="button"
+              title="Previous"
+              onClick={() => void engine.prev()}
+            >
+              <IconPrev size={22} />
+            </button>
+
+            <button
+              className="np-play"
+              type="button"
+              title={s.playing ? "Pause" : "Play"}
+              onClick={() => void engine.toggle()}
+            >
+              {s.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
+            </button>
+
+            <button
+              className="np-button"
+              type="button"
+              title="Next"
+              onClick={() => void engine.next()}
+            >
+              <IconNext size={22} />
+            </button>
+
+            <button
+              className={`np-button${s.repeat !== "off" ? " is-on" : ""}`}
+              type="button"
+              title={`Repeat: ${s.repeat}`}
+              onClick={() => engine.cycleRepeat()}
+            >
+              {s.repeat === "one" ? <IconRepeatOne size={19} /> : <IconRepeat size={19} />}
+            </button>
+          </div>
+
+          <div className="np-under">
+            <button
+              className={`np-chip${liked ? " is-on" : ""}`}
+              type="button"
+              title={liked ? "Remove from library" : "Save to library"}
+              onClick={() => engine.toggleLike(s.track!)}
+            >
+              <IconHeart size={15} filled={liked} />
+              {liked ? "Saved" : "Save"}
+            </button>
+          </div>
+        </section>
+
+        <section className="np-right">
           <Lyrics
             lyrics={s.lyrics}
             loading={s.lyricsLoading}
             position={s.position}
             onSeek={(ms) => engine.seek(ms)}
           />
-        )}
+        </section>
       </div>
-
-      <footer className="np-foot">
-        <div className="np-titles">
-          <h1 className="np-title">{s.track.title}</h1>
-          <p className="np-artist">{artistLine(s.track.artists)}</p>
-        </div>
-
-        <div className="np-progress-row">
-          <span className="time">{formatTime(s.position)}</span>
-          <input
-            className="scrub"
-            type="range"
-            min={0}
-            max={Math.max(1, duration)}
-            step={250}
-            value={Math.min(s.position, duration || 1)}
-            onChange={(event) => engine.seek(Number(event.target.value))}
-            style={cssVars({ "--progress": `${progress * 100}%` })}
-            aria-label="Seek"
-          />
-          <span className="time">{formatTime(duration)}</span>
-        </div>
-
-        <div className="np-controls">
-          <button
-            className={`np-button${liked ? " is-on" : ""}`}
-            type="button"
-            title={liked ? "Remove from library" : "Save to library"}
-            onClick={() => engine.toggleLike(s.track!)}
-          >
-            <IconHeart size={19} filled={liked} />
-          </button>
-
-          <button
-            className="np-button"
-            type="button"
-            title="Previous"
-            onClick={() => void engine.prev()}
-          >
-            <IconPrev size={21} />
-          </button>
-
-          <button
-            className="np-play"
-            type="button"
-            title={s.playing ? "Pause" : "Play"}
-            onClick={() => void engine.toggle()}
-          >
-            {s.playing ? <IconPause size={24} /> : <IconPlay size={24} />}
-          </button>
-
-          <button
-            className="np-button"
-            type="button"
-            title="Next"
-            onClick={() => void engine.next()}
-          >
-            <IconNext size={21} />
-          </button>
-
-          <button
-            className="np-button"
-            type="button"
-            title="Open the command palette"
-            onClick={() => engine.setPalette(true)}
-          >
-            <IconSpark size={18} />
-          </button>
-        </div>
-      </footer>
     </div>
   );
 }

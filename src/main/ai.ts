@@ -139,6 +139,81 @@ export async function chat(request: ChatRequest): Promise<ChatReply> {
 }
 
 /* ----------------------------------------------------------
+   model discovery
+   ---------------------------------------------------------- */
+
+export interface ModelsRequest {
+  baseUrl: string;
+  apiKey: string;
+}
+
+/**
+ * A live `/models` call is the only way to know what a key can actually
+ * reach: the catalogue differs per plan, per region and per week. It is
+ * also the call every provider implements and none of them shape
+ * identically, so the parser takes `data[]`, `models[]` and a bare array.
+ *
+ * A provider that does not expose the route (some gateways 404 it) is not
+ * an error worth surfacing - the caller falls back to its static ladder.
+ */
+export async function listModels(request: ModelsRequest): Promise<string[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+
+  try {
+    const response = await fetch(`${baseUrlRoot(request.baseUrl)}/models`, {
+      method: "GET",
+      signal: controller.signal,
+      headers: {
+        "User-Agent": USER_AGENT,
+        ...authHeaders(request.apiKey),
+      },
+    });
+
+    if (!response.ok) return [];
+
+    const text = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      return [];
+    }
+
+    const rows = Array.isArray(payload)
+      ? payload
+      : ((payload as { data?: unknown[]; models?: unknown[] }).data ??
+        (payload as { models?: unknown[] }).models ??
+        []);
+
+    const ids: string[] = [];
+    for (const row of rows) {
+      if (typeof row === "string") {
+        ids.push(row);
+        continue;
+      }
+      const record = row as { id?: string; name?: string; model?: string };
+      const id = record.id || record.name || record.model;
+      if (id) ids.push(id.replace(/^models\//, ""));
+    }
+    return ids;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The base without a trailing `/chat/completions`, so `/models` can be appended. */
+function baseUrlRoot(baseUrl: string): string {
+  return baseUrl
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/chat\/completions$/, "")
+    .replace(/\/completions$/, "");
+}
+
+/* ----------------------------------------------------------
    voice
    ---------------------------------------------------------- */
 

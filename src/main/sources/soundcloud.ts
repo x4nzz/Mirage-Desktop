@@ -1,5 +1,6 @@
 import type { StreamResult, Track } from "../../shared/types";
 import { runYtDlp } from "../ytdlp";
+import { UnplayableError, isDrm } from "./errors";
 
 /**
  * SoundCloud, through yt-dlp rather than the private v2 API.
@@ -84,29 +85,49 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
 const streamCache = new Map<string, StreamResult>();
 const STREAM_TTL = 2 * 60 * 60 * 1000;
 
+/**
+ * SoundCloud answers with HLS for every track now. The old progressive
+ * `http_mp3_128` endpoint is gone from the extractor, so the format ladder is
+ * one entry and the reply is marked as a manifest - `<audio>` cannot play an
+ * m3u8 by itself and will sit there doing nothing if it is handed one.
+ */
 export async function resolveStream(track: Track): Promise<StreamResult> {
   const cached = streamCache.get(track.url);
   if (cached && cached.expiresAt > Date.now()) return cached;
 
-  const out = await runYtDlp(
-    ["-f", "bestaudio/best", "-g", "--no-playlist", track.url],
-    { timeoutMs: 25_000 }
-  );
+  try {
+    const out = await runYtDlp(
+      ["-f", "bestaudio/best", "-g", "--no-playlist", track.url],
+      { timeoutMs: 25_000 }
+    );
 
-  const url = out
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line.startsWith("http"));
+    const url = out
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.startsWith("http"));
 
-  if (!url) throw new Error("no stream URL returned");
+    if (!url) throw new Error("no stream URL returned");
 
-  const result: StreamResult = { url, expiresAt: Date.now() + STREAM_TTL };
-  streamCache.set(track.url, result);
+    const result: StreamResult = {
+      url,
+      expiresAt: Date.now() + STREAM_TTL,
+      hls: /\.m3u8(\?|$)/i.test(url) || url.includes("m3u8"),
+    };
+    streamCache.set(track.url, result);
 
-  if (streamCache.size > 200) {
-    const oldest = streamCache.keys().next().value;
-    if (oldest) streamCache.delete(oldest);
+    if (streamCache.size > 200) {
+      const oldest = streamCache.keys().next().value;
+      if (oldest) streamCache.delete(oldest);
+    }
+
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // Go+ tracks answer every format with a DRM manifest. Retrying is a
+    // guaranteed second failure, so surface it as skip-me-able instead.
+    if (isDrm(message)) {
+      throw new UnplayableError(track.id, "This SoundCloud track is DRM protected.");
+    }
+    throw new Error(message);
   }
-
-  return result;
 }

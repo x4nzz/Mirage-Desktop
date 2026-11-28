@@ -8,6 +8,8 @@ interface CoverProps {
   size?: number;
   className?: string;
   rounded?: number;
+  /** stretch to the parent box instead of a fixed square */
+  fill?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export function Cover({
   size = 44,
   className = "",
   rounded,
+  fill = false,
 }: CoverProps): JSX.Element {
   const [step, setStep] = useState(0);
 
@@ -53,9 +56,9 @@ export function Cover({
     <div
       className={`cover ${className}`}
       style={{
-        width: size,
-        height: size,
-        borderRadius: rounded ?? Math.round(size * 0.14),
+        width: fill ? "100%" : size,
+        height: fill ? "100%" : size,
+        borderRadius: rounded ?? (fill ? 10 : Math.round(size * 0.14)),
         background: `linear-gradient(142deg, hsl(${hue} 54% 30%), hsl(${(hue + 42) % 360} 46% 14%))`,
       }}
       title={track?.title}
@@ -75,6 +78,51 @@ export function Cover({
         </span>
       )}
     </div>
+  );
+}
+
+interface TrackLinkProps {
+  track: Track;
+  onPlay: () => void;
+  active?: boolean;
+  playing?: boolean;
+}
+
+/**
+ * The three-column list item from a streaming client's home page: 40px art,
+ * a title, a subtitle, and nothing else. No card, no fill, no border. It reads
+ * as a line of text that happens to have a picture next to it, which is the
+ * whole difference between a music app and a marketing page.
+ */
+export function TrackLink({ track, onPlay, active, playing }: TrackLinkProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      className={`link-row${active ? " is-active" : ""}`}
+      onClick={onPlay}
+      onMouseEnter={() => engine.prefetch(track)}
+    >
+      <span className="link-art">
+        <Cover track={track} size={40} rounded={5} />
+        <span className="link-art-play">
+          {active && playing ? (
+            <span className="eq" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
+            </svg>
+          )}
+        </span>
+      </span>
+      <span className="link-text">
+        <span className="link-title">{track.title}</span>
+        <span className="link-sub">{artistLine(track.artists)}</span>
+      </span>
+    </button>
   );
 }
 

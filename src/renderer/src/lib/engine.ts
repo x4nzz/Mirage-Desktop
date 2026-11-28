@@ -21,6 +21,14 @@ export interface Config {
   accentFromArt: boolean;
   volume: number;
   muted: boolean;
+  /** equal-power crossfade length, seconds. 0 is off. */
+  crossfade: number;
+  /** per-track loudness trim measured from the live signal */
+  normalize: boolean;
+  /** 10 band gains in dB, matching lib/audio.ts EQ_BANDS */
+  eq: number[];
+  /** output device id; empty means the system default */
+  outputDevice: string;
   /** queue panel visible */
   panel: boolean;
   /** id from lib/themes.ts */
@@ -67,6 +75,9 @@ const RECENT_KEY = "mirage:recent:v1";
 const LIKED_KEY = "mirage:liked:v1";
 const MAX_RECENT = 24;
 
+/** How far before the end the next stream is resolved and buffered. */
+const PRELOAD_LEAD = 15;
+
 const DEFAULT_CONFIG: Config = {
   backdrop: "art",
   lyricsBackdrop: "art",
@@ -76,6 +87,10 @@ const DEFAULT_CONFIG: Config = {
   accentFromArt: true,
   volume: 0.85,
   muted: false,
+  crossfade: 4,
+  normalize: true,
+  eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  outputDevice: "",
   panel: false,
   theme: "mirage",
 };
@@ -103,13 +118,20 @@ function sameTrack(a: Track | null, b: Track | null): boolean {
   return !!a && !!b && a.id === b.id && a.source === b.source;
 }
 
+import { audioGraph } from "./audio";
+
 class MirageEngine {
   private state: MirageState;
   private listeners = new Set<() => void>();
-  private audio: HTMLAudioElement;
   private loadToken = 0;
   private accentToken = 0;
   private saveTimer: number | null = null;
+  private crossfading = false;
+
+  /** The deck that is currently audible. Both decks share the graph. */
+  private get audio(): HTMLAudioElement {
+    return audioGraph.active;
+  }
 
   constructor() {
     const config = { ...DEFAULT_CONFIG, ...readJson<Partial<Config>>(CONFIG_KEY, {}) };
@@ -146,9 +168,10 @@ class MirageEngine {
       paletteOpen: false,
     };
 
-    this.audio = new Audio();
     this.audio.preload = "auto";
-    this.audio.volume = config.muted ? 0 : config.volume;
+    audioGraph.setVolume(config.muted ? 0 : config.volume);
+    audioGraph.setNormalize(config.normalize);
+    audioGraph.setEq(config.eq);
     this.bindAudio();
     void this.loadEngineInfo();
     void this.refreshSources();
@@ -177,42 +200,139 @@ class MirageEngine {
      ---------------------------------------------------------- */
 
   private bindAudio(): void {
-    const audio = this.audio;
+    // Both decks are bound, because the active one changes on every
+    // crossfade and a listener attached to a single element would go silent
+    // halfway through the handoff.
+    for (const deck of [audioGraph.active, audioGraph.idle]) {
+      this.bindDeck(deck);
+    }
+  }
 
+  private bindDeck(audio: HTMLAudioElement): void {
     audio.addEventListener("timeupdate", () => {
+      if (audio !== audioGraph.active) return;
       if (audio.readyState === 0) return;
       this.set({ position: audio.currentTime * 1000 });
+      this.maybeCrossfade();
     });
 
     audio.addEventListener("durationchange", () => {
+      if (audio !== audioGraph.active) return;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         this.set({ duration: audio.duration * 1000 });
       }
     });
 
     audio.addEventListener("playing", () => {
+      if (audio !== audioGraph.active) return;
       this.set({ playing: true, buffering: false });
     });
 
     audio.addEventListener("pause", () => {
+      if (audio !== audioGraph.active) return;
       this.set({ playing: false });
     });
 
     audio.addEventListener("waiting", () => {
+      if (audio !== audioGraph.active) return;
       this.set({ buffering: true });
     });
 
     audio.addEventListener("ended", () => {
+      if (audio !== audioGraph.active) return;
       void this.handleEnded();
     });
 
     audio.addEventListener("error", () => {
       // a stream URL that expired mid-track is the common case here; the
       // queue skips rather than parking on a dead player
+      if (audio !== audioGraph.active) return;
       if (!this.state.track) return;
       this.set({ playing: false, buffering: false, error: "Playback failed - skipping." });
       void this.next(true);
     });
+  }
+
+  /**
+   * The crossfade window. Called from `timeupdate`, which fires about four
+   * times a second - coarse for a clock but plenty to decide that the last
+   * few seconds have started.
+   *
+   * Two windows, not one: the deck is loaded fifteen seconds out so the
+   * bytes are local before the fader moves, and the handoff happens at the
+   * configured crossfade length. Loading and fading are separate problems
+   * and separating them is why the transition does not stutter.
+   */
+  private maybeCrossfade(): void {
+    const audio = this.audio;
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+
+    const remaining = audio.duration - audio.currentTime;
+    const next = this.upcoming();
+
+    if (next && !audioGraph.hasPreloaded && remaining <= PRELOAD_LEAD) {
+      this.stageNext(next);
+    }
+
+    const seconds = this.state.config.crossfade;
+    if (!seconds) return;
+    if (this.crossfading) return;
+    if (remaining > seconds) return;
+    if (!next) return;
+
+    this.crossfading = true;
+    void this.runCrossfade(next, seconds);
+  }
+
+  /** Resolve and buffer the next stream into the idle deck, silently. */
+  private staging = "";
+
+  private stageNext(next: Track): void {
+    const key = `${next.source}:${next.id}`;
+    if (this.staging === key) return;
+    this.staging = key;
+
+    void window.mirage
+      .stream(next)
+      .then(async (reply) => {
+        if ("unplayable" in reply) return;
+        await audioGraph.preload(reply.url, reply.hls);
+      })
+      .catch(() => {
+        this.staging = "";
+      });
+  }
+
+  private async runCrossfade(next: Track, seconds: number): Promise<void> {
+    try {
+      if (!audioGraph.hasPreloaded) {
+        const reply = await window.mirage.stream(next);
+        if (!("unplayable" in reply)) await audioGraph.preload(reply.url, reply.hls);
+      }
+      const advanced = await audioGraph.crossfadeToNext(seconds);
+      if (!advanced) return;
+
+      this.set({
+        track: next,
+        index: this.state.queue.findIndex(
+          (item) => item.id === next.id && item.source === next.source
+        ),
+        position: 0,
+        duration: next.durationMs,
+        playing: true,
+        buffering: false,
+        error: null,
+        lyrics: null,
+      });
+
+      this.pushRecent(next);
+      void this.refreshAccent(next);
+      void this.loadLyrics(next);
+      void this.hydrateArt([next], "full");
+      this.prefetch(this.upcoming());
+    } finally {
+      this.crossfading = false;
+    }
   }
 
   private async handleEnded(): Promise<void> {
@@ -255,12 +375,19 @@ class MirageEngine {
   private async load(track: Track): Promise<void> {
     const token = ++this.loadToken;
     try {
-      const { url } = await window.mirage.stream(track);
+      const reply = await window.mirage.stream(track);
       if (token !== this.loadToken) return;
 
-      this.audio.src = url;
-      this.audio.volume = this.state.config.muted ? 0 : this.state.config.volume;
-      await this.audio.play();
+      // A DRM-locked upload will never play on any retry, so it is skipped
+      // rather than reported. A transport error still surfaces, because that
+      // one the user can do something about.
+      if ("unplayable" in reply) {
+        this.set({ error: `${track.title} - ${reply.reason}` });
+        if (this.state.queue.length > 1) await this.next(true);
+        return;
+      }
+
+      await audioGraph.play(reply.url, this.state.config.crossfade, reply.hls);
       if (token !== this.loadToken) return;
 
       this.set({ playing: true, buffering: false, error: null });
@@ -383,17 +510,53 @@ class MirageEngine {
 
   setVolume(value: number): void {
     const volume = clamp(value, 0, 1);
-    this.audio.volume = volume;
-    this.audio.muted = false;
+    audioGraph.setVolume(volume);
+    audioGraph.setMuted(false);
     this.set({ config: { ...this.state.config, volume, muted: false } });
     this.persistConfig();
   }
 
   toggleMute(): void {
     const muted = !this.state.config.muted;
-    this.audio.muted = muted;
+    audioGraph.setMuted(muted);
     this.set({ config: { ...this.state.config, muted } });
     this.persistConfig();
+  }
+
+  setCrossfade(seconds: number): void {
+    const crossfade = clamp(Math.round(seconds), 0, 12);
+    this.set({ config: { ...this.state.config, crossfade } });
+    this.persistConfig();
+  }
+
+  setNormalize(enabled: boolean): void {
+    audioGraph.setNormalize(enabled);
+    this.set({ config: { ...this.state.config, normalize: enabled } });
+    this.persistConfig();
+  }
+
+  setEqBand(index: number, gainDb: number): void {
+    const eq = [...this.state.config.eq];
+    eq[index] = clamp(Math.round(gainDb), -12, 12);
+    audioGraph.setEq(eq);
+    this.set({ config: { ...this.state.config, eq } });
+    this.persistConfig();
+  }
+
+  resetEq(): void {
+    const eq = new Array(10).fill(0);
+    audioGraph.setEq(eq);
+    this.set({ config: { ...this.state.config, eq } });
+    this.persistConfig();
+  }
+
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    const ok = await audioGraph.setOutputDevice(deviceId);
+    if (ok) {
+      this.set({ config: { ...this.state.config, outputDevice: deviceId } });
+      this.persistConfig();
+    }
+    return ok;
   }
 
   toggleShuffle(): void {
@@ -659,8 +822,10 @@ class MirageEngine {
   setConfig(patch: Partial<Config>): void {
     const config = { ...this.state.config, ...patch };
     this.set({ config });
-    if (patch.volume !== undefined) this.audio.volume = config.muted ? 0 : config.volume;
-    if (patch.muted !== undefined) this.audio.muted = config.muted;
+    if (patch.volume !== undefined) audioGraph.setVolume(config.muted ? 0 : config.volume);
+    if (patch.muted !== undefined) audioGraph.setMuted(config.muted);
+    if (patch.normalize !== undefined) audioGraph.setNormalize(config.normalize);
+    if (patch.eq !== undefined) audioGraph.setEq(config.eq);
     this.persistConfig();
     if (patch.accentFromArt !== undefined && this.state.track) {
       void this.refreshAccent(this.state.track);

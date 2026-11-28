@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatReply, SourceId, Track, Voice } from "../../../shared/types";
+import { detectProvider, rankModels, type AiProvider } from "../../../shared/providers";
 import { engine } from "./engine";
 import { THEMES } from "./themes";
 
@@ -37,6 +38,8 @@ export interface DjConfig {
   elevenKey: string;
   voiceId: string;
   voiceName: string;
+  /** the provider id the model was last reconciled against */
+  provider?: string;
 }
 
 export interface DjState {
@@ -48,6 +51,9 @@ export interface DjState {
   speaking: boolean;
   voices: Voice[];
   error: string | null;
+  /** live model ids from the provider, ranked; empty until fetched */
+  models: string[];
+  modelsLoading: boolean;
 }
 
 const CONFIG_KEY = "mirage:dj:v1";
@@ -281,15 +287,31 @@ class DjStore {
   private audio: HTMLAudioElement | null = null;
 
   constructor() {
+    const config: DjConfig = {
+      ...DEFAULT_CONFIG,
+      ...readJson<Partial<DjConfig>>(CONFIG_KEY, {}),
+    };
+
+    // A config saved before provider detection existed has no `provider`
+    // stamp and may point at a model the endpoint cannot serve. Reconcile
+    // once at boot so the first send after upgrading just works.
+    const detected = detectProvider(config.baseUrl, config.apiKey);
+    if (!config.provider && detected.id !== "custom") {
+      config.provider = detected.id;
+      if (!config.model.trim()) config.model = detected.recommended;
+    }
+
     this.state = {
       open: false,
       busy: false,
       status: "idle",
       messages: readJson<DjMessage[]>(LOG_KEY, []).slice(-MAX_LOG),
-      config: { ...DEFAULT_CONFIG, ...readJson<Partial<DjConfig>>(CONFIG_KEY, {}) },
+      config,
       speaking: false,
       voices: [],
       error: null,
+      models: detected.models,
+      modelsLoading: false,
     };
   }
 
@@ -316,9 +338,96 @@ class DjStore {
   }
 
   setConfig(patch: Partial<DjConfig>): void {
-    const config = { ...this.state.config, ...patch };
-    this.set({ config });
-    writeJson(CONFIG_KEY, config);
+    const previous = this.state.config;
+    const next = { ...previous, ...patch };
+
+    // Changing the endpoint or the key can change who is answering. When it
+    // does, the old model id is almost always invalid there, so the model is
+    // reconciled in the same tick instead of failing on the next send.
+    const endpointMoved =
+      patch.baseUrl !== undefined || patch.apiKey !== undefined;
+    if (endpointMoved) {
+      const provider = detectProvider(next.baseUrl, next.apiKey);
+      const providerChanged = provider.id !== previous.provider;
+
+      if (providerChanged) {
+        // A key identifies its provider more reliably than a placeholder URL
+        // does. If the user pasted a Groq key while the form still said
+        // OpenAI, the endpoint follows the key - that is the whole point of
+        // detection, and asking them to fix the URL too would be busywork.
+        if (patch.apiKey !== undefined && provider.id !== "custom") {
+          next.baseUrl = provider.baseUrl;
+        }
+        next.model = provider.recommended || next.model;
+        next.provider = provider.id === "custom" ? undefined : provider.id;
+        if (next.provider === undefined) delete next.provider;
+      } else {
+        const modelIsForeign =
+          !!provider.models.length && !provider.models.includes(next.model);
+        if (modelIsForeign) next.model = provider.recommended || next.model;
+      }
+
+      this.set({ config: next });
+      writeJson(CONFIG_KEY, next);
+
+      if (providerChanged) void this.refreshModels();
+      return;
+    }
+
+    this.set({ config: next });
+    writeJson(CONFIG_KEY, next);
+  }
+
+  /** The provider inferred from the current endpoint and key. */
+  provider(): AiProvider {
+    return detectProvider(this.state.config.baseUrl, this.state.config.apiKey);
+  }
+
+  /**
+   * Pull the live catalogue and rank it for tool-calling. Providers that do
+   * not expose `/models` return an empty list, and the static ladder from the
+   * provider table stays the source of truth.
+   */
+  async refreshModels(): Promise<void> {
+    const { baseUrl, apiKey } = this.state.config;
+    const provider = detectProvider(baseUrl, apiKey);
+    if (!baseUrl.trim()) {
+      this.set({ models: provider.models });
+      return;
+    }
+
+    this.set({ modelsLoading: true });
+    try {
+      const ids = await window.mirage.ai.models(baseUrl, apiKey);
+      const ranked = rankModels(ids, provider);
+      this.set({
+        models: ranked.length ? ranked : provider.models,
+        modelsLoading: false,
+      });
+    } catch {
+      this.set({ models: provider.models, modelsLoading: false });
+    }
+  }
+
+  /**
+   * One click: keep whatever key the user pasted, adopt the provider's
+   * canonical endpoint and its preferred model. This is what the "Detect"
+   * button calls.
+   */
+  applyProvider(): AiProvider {
+    const provider = this.provider();
+    if (provider.id === "custom") return provider;
+
+    const next: DjConfig = {
+      ...this.state.config,
+      baseUrl: provider.baseUrl,
+      model: provider.recommended,
+      provider: provider.id,
+    };
+    this.set({ config: next });
+    writeJson(CONFIG_KEY, next);
+    void this.refreshModels();
+    return provider;
   }
 
   clear(): void {

@@ -32,7 +32,25 @@ export interface StreamResult {
   url: string;
   /** epoch ms. yt-dlp links live roughly six hours. */
   expiresAt: number;
+  /**
+   * The URL is an HLS manifest, not a file. `<audio>` cannot play an m3u8 on
+   * its own - SoundCloud answers with one for every track - so the renderer
+   * has to hand it to a manifest loader.
+   */
+  hls?: boolean;
 }
+
+/**
+ * A track that will never play - a DRM-locked SoundCloud upload, a video that
+ * was deleted between the search and the click. It is not a transport error,
+ * so the queue skips past it instead of parking on a toast.
+ */
+export interface StreamFailure {
+  unplayable: true;
+  reason: string;
+}
+
+export type StreamReply = StreamResult | StreamFailure;
 
 export interface LyricLine {
   timeMs: number;
@@ -121,4 +139,37 @@ export interface Voice {
   id: string;
   name: string;
   labels: string;
+}
+
+/* ----------------------------------------------------------
+   Discord presence
+   ---------------------------------------------------------- */
+
+export interface RpcConfig {
+  enabled: boolean;
+  /** the Discord application's snowflake - its name and art show in the card */
+  clientId: string;
+  showTimestamps: boolean;
+  showButtons: boolean;
+  /** templates: {title} {artist} {album} {source} {position} */
+  detailsTemplate: string;
+  stateTemplate: string;
+  largeImage: "album" | "app";
+}
+
+export interface RpcStatus {
+  connected: boolean;
+  detail: string;
+}
+
+export interface RpcActivity {
+  details?: string;
+  state?: string;
+  startTimestamp?: number;
+  endTimestamp?: number;
+  largeImage?: string;
+  largeText?: string;
+  smallImage?: string;
+  smallText?: string;
+  buttons?: { label: string; url: string }[];
 }

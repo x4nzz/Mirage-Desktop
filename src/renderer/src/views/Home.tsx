@@ -1,9 +1,9 @@
 import { engine } from "../lib/engine";
-import { cssVars } from "../lib/css";
 import { useMirage } from "../lib/useMirage";
 import { artistLine } from "../lib/format";
-import { Cover, TrackRow } from "../components/Track";
-import { IconPlay, IconSearch, IconSpark } from "../components/Icons";
+import { Cover, TrackLink } from "../components/Track";
+import { IconPlay } from "../components/Icons";
+import type { Track } from "../../../shared/types";
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -13,91 +13,157 @@ function greeting(): string {
   return "Good evening";
 }
 
+/** A row of three columns, filled left to right, like a playlist page. */
+function LinkGrid({
+  tracks,
+  limit = 9,
+  queue,
+}: {
+  tracks: Track[];
+  limit?: number;
+  queue: Track[];
+}): JSX.Element {
+  const s = useMirage();
+  const slice = tracks.slice(0, limit);
+
+  return (
+    <div className="link-grid">
+      {slice.map((track) => (
+        <TrackLink
+          key={`${track.source}:${track.id}`}
+          track={track}
+          active={s.track?.id === track.id && s.track?.source === track.source}
+          playing={s.playing}
+          onPlay={() => void engine.play(track, queue)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Shelf({
+  title,
+  onMore,
+  moreLabel = "See all",
+  children,
+}: {
+  title: string;
+  onMore?: () => void;
+  moreLabel?: string;
+  children: React.ReactNode;
+}): JSX.Element {
+  return (
+    <section className="shelf">
+      <div className="shelf-head">
+        <h2 className="shelf-title">{title}</h2>
+        {onMore ? (
+          <button className="shelf-more" type="button" onClick={onMore}>
+            {moreLabel}
+          </button>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function Home(): JSX.Element {
   const s = useMirage();
   const { recent, liked, track, playing, results, query } = s;
-  const hero = track || recent[0] || null;
-  const art = hero ? hero.artHi || hero.artUrl : "";
+
+  const resume = track || recent[0] || null;
+
+  // "Quick picks" that repeat "Recently played" are noise. While searching it
+  // shows the results; otherwise it falls to saved tracks, then to whatever
+  // has not been played yet - and hides entirely when there is nothing new.
+  const picks = query
+    ? results
+    : liked.length
+      ? liked.filter(
+          (item) =>
+            !recent.some((r) => r.id === item.id && r.source === item.source)
+        )
+      : [];
 
   return (
     <div className="view home">
-      <header className="view-head">
-        <h1 className="view-title">{greeting()}</h1>
-        <p className="view-sub">
-          {recent.length
-            ? `${recent.length} track${recent.length === 1 ? "" : "s"} in the rotation`
-            : "Nothing played yet. The engine is warm."}
-        </p>
+      <header className="page-head">
+        <h1 className="page-title">{greeting()}</h1>
+        <div className="page-actions">
+          {resume ? (
+            <button
+              className="round-play"
+              type="button"
+              title={playing ? "Pause" : "Play"}
+              onClick={() => void engine.toggle()}
+            >
+              <IconPlay size={15} />
+            </button>
+          ) : null}
+        </div>
       </header>
 
-      {hero ? (
-        <section className="hero" style={cssVars({ "--hero-art": art ? `url("${art}")` : "none" })}>
-          <div className="hero-glow" aria-hidden />
-          <Cover track={hero} size={176} rounded={10} className="hero-art" />
-
-          <div className="hero-meta">
-            <span className="hero-kicker">
-              {track ? (playing ? "Playing now" : "Paused") : "Pick up where you left off"}
-            </span>
-            <h2 className="hero-title">{hero.title}</h2>
-            <p className="hero-artist">{artistLine(hero.artists)}</p>
-
-            <div className="hero-actions">
-              <button
-                className="pill pill-solid"
-                type="button"
-                onClick={() => void engine.play(hero, recent.length ? recent : [hero])}
-              >
-                <IconPlay size={14} />
-                {playing && track?.id === hero.id ? "Playing" : "Play"}
-              </button>
-              <button className="pill" type="button" onClick={() => engine.setView("search")}>
-                <IconSearch size={14} />
-                Search
-              </button>
-              <button className="pill" type="button" onClick={() => engine.setPalette(true)}>
-                <IconSpark size={14} />
-                Commands
-              </button>
-            </div>
-          </div>
-        </section>
+      {recent.length ? (
+        <Shelf title="Recently played" onMore={() => engine.setView("library")}>
+          <LinkGrid tracks={recent} queue={recent} />
+        </Shelf>
       ) : (
-        <section className="hero hero-empty">
-          <div className="hero-glow" aria-hidden />
-          <div className="hero-meta">
-            <span className="hero-kicker">Mirage</span>
-            <h2 className="hero-title">Search anything. Play everything.</h2>
-            <p className="hero-artist">
-              YouTube Music and SoundCloud are wired in. Point Mirage at a folder
-              and your own files join the same queue.
+        <Shelf title="Start here">
+          <div className="empty-line">
+            <p>
+              Nothing played yet. Search YouTube Music, SoundCloud or your own
+              folder - they all land in the same queue.
             </p>
-            <div className="hero-actions">
-              <button
-                className="pill pill-solid"
-                type="button"
-                onClick={() => engine.setView("search")}
-              >
-                <IconSearch size={14} />
-                Start searching
-              </button>
-            </div>
+            <button className="pill pill-solid" type="button" onClick={() => engine.setView("search")}>
+              Open search
+            </button>
           </div>
-        </section>
+        </Shelf>
       )}
 
-      <section className="shelf">
-        <div className="shelf-head">
-          <h2 className="shelf-title">Sources</h2>
-          <button
-            className="shelf-more"
-            type="button"
-            onClick={() => engine.setView("settings")}
-          >
-            Manage
-          </button>
-        </div>
-        <div className="source-rail">
+      {picks.length ? (
+        <Shelf
+          title={query ? `Results for “${query}”` : "Saved"}
+          onMore={query ? () => engine.setView("search") : undefined}
+          moreLabel="Open search"
+        >
+          <LinkGrid tracks={picks} queue={picks} />
+        </Shelf>
+      ) : null}
+
+      {recent.length ? (
+        <Shelf title="Listen again" onMore={() => engine.setView("library")}>
+          <div className="art-shelf">
+            {recent.slice(0, 6).map((item) => (
+              <button
+                key={`${item.source}:${item.id}`}
+                type="button"
+                className="art-card"
+                onClick={() => void engine.play(item, recent)}
+                onMouseEnter={() => engine.prefetch(item)}
+              >
+                <span className="art-card-art">
+                  <Cover track={item} fill className="art-card-cover" rounded={10} />
+                  <span className="art-card-play">
+                    <IconPlay size={16} />
+                  </span>
+                </span>
+                <span className="art-card-title">{item.title}</span>
+                <span className="art-card-sub">{artistLine(item.artists)}</span>
+              </button>
+            ))}
+          </div>
+        </Shelf>
+      ) : null}
+
+      {liked.length && !picks.length ? (
+        <Shelf title="Saved" onMore={() => engine.setView("library")}>
+          <LinkGrid tracks={liked} queue={liked} />
+        </Shelf>
+      ) : null}
+
+      <Shelf title="Sources">
+        <div className="source-grid">
           {(s.sources.length
             ? s.sources
             : [
@@ -109,113 +175,19 @@ export function Home(): JSX.Element {
             <button
               key={source.id}
               type="button"
-              className="source-line"
+              className="source-cell"
               onClick={() => {
                 engine.setSource(source.id as typeof s.source);
                 engine.setView("search");
               }}
             >
               <span className={`source-dot${source.ready ? " is-live" : ""}`} aria-hidden />
-              <span className="source-line-name">{source.label}</span>
-              <span className="source-line-note">{source.ready ? source.note : "Not set up"}</span>
+              <span className="source-cell-name">{source.label}</span>
+              <span className="source-cell-note">{source.ready ? source.note : "Not set up"}</span>
             </button>
           ))}
         </div>
-      </section>
-
-      <section className="shelf">
-        <div className="shelf-head">
-          <h2 className="shelf-title">Quick picks</h2>
-        </div>
-        <div className="chips">
-          {["lo-fi", "city pop", "jazz", "ambient", "afrobeats", "90s R&B"].map((word) => (
-            <button
-              key={word}
-              className="chip"
-              type="button"
-              onClick={() => {
-                engine.setView("search");
-                void engine.search(word);
-              }}
-            >
-              {word}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {results.length > 0 && query ? (
-        <section className="shelf">
-          <div className="shelf-head">
-            <h2 className="shelf-title">Results for “{query}”</h2>
-            <button className="shelf-more" type="button" onClick={() => engine.setView("search")}>
-              Open search
-            </button>
-          </div>
-          <div className="shelf-grid">
-            {results.slice(0, 6).map((item) => (
-              <button
-                key={`${item.source}:${item.id}`}
-                type="button"
-                className="card"
-                onClick={() => void engine.play(item, results)}
-              >
-                <Cover track={item} size={156} rounded={10} className="card-art" />
-                <span className="card-title">{item.title}</span>
-                <span className="card-sub">{artistLine(item.artists)}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {recent.length > 0 && (
-        <section className="shelf">
-          <div className="shelf-head">
-            <h2 className="shelf-title">Recently played</h2>
-            <button className="shelf-more" type="button" onClick={() => engine.setView("library")}>
-              See all
-            </button>
-          </div>
-          <div className="shelf-grid">
-            {recent.slice(0, 6).map((item) => (
-              <button
-                key={`${item.source}:${item.id}`}
-                type="button"
-                className="card"
-                onClick={() => void engine.play(item, recent)}
-              >
-                <Cover track={item} size={156} rounded={10} className="card-art" />
-                <span className="card-title">{item.title}</span>
-                <span className="card-sub">{artistLine(item.artists)}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {liked.length > 0 && (
-        <section className="shelf">
-          <div className="shelf-head">
-            <h2 className="shelf-title">Saved</h2>
-            <span className="shelf-count">{liked.length}</span>
-          </div>
-          <div className="list">
-            {liked.slice(0, 8).map((item, index) => (
-              <TrackRow
-                key={`${item.source}:${item.id}`}
-                track={item}
-                index={index}
-                active={track?.id === item.id}
-                playing={playing}
-                liked
-                onPlay={() => void engine.play(item, liked)}
-                onLike={() => engine.toggleLike(item)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+      </Shelf>
     </div>
   );
 }

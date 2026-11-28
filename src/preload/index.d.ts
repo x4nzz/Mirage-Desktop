@@ -6,9 +6,11 @@ import type {
   EngineInfo,
   LocalLibraryState,
   LyricsResult,
+  RpcActivity,
+  RpcStatus,
   SourceInfo,
   SpeakRequest,
-  StreamResult,
+  StreamReply,
   Track,
   Voice,
 } from "../shared/types";
@@ -23,7 +25,7 @@ declare global {
     mirage: {
       search(query: string, limit?: number, source?: string): Promise<Track[]>;
       sources(): Promise<SourceInfo[]>;
-      stream(track: Track): Promise<StreamResult>;
+      stream(track: Track): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
       lyrics(title: string, artist: string, durationMs: number): Promise<LyricsResult>;
       artwork(track: Track, size?: ArtSize): Promise<string | null>;
@@ -34,6 +36,17 @@ declare global {
         chat(request: ChatRequest): Promise<ChatReply>;
         speak(request: SpeakRequest): Promise<{ audio: string; mime: string }>;
         voices(apiKey: string): Promise<Voice[]>;
+        models(baseUrl: string, apiKey: string): Promise<string[]>;
+      };
+      rpc: {
+        start(clientId: string): Promise<RpcStatus>;
+        stop(): Promise<RpcStatus>;
+        update(activity: RpcActivity | null): Promise<RpcStatus>;
+        status(): Promise<RpcStatus>;
+      };
+      engine: {
+        health(): Promise<{ version: string; ageDays: number; path: string }>;
+        repair(): Promise<{ ok: boolean; version: string; detail: string }>;
       };
       pickLocalFolder(): Promise<LocalLibraryState>;
       localState(): Promise<LocalLibraryState>;

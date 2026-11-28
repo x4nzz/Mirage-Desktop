@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { engine } from "./lib/engine";
 import { applyTheme } from "./lib/themes";
+import { installMediaSession } from "./lib/mediasession";
 import { useMirage } from "./lib/useMirage";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
@@ -56,6 +57,10 @@ export function App(): JSX.Element {
 
   /* global keys */
   useEffect(() => {
+    // the OS media card is what the keyboard media keys actually drive on
+    // Windows, so it is installed before the local key handler
+    installMediaSession();
+
     const onKey = (event: KeyboardEvent): void => {
       if (event.ctrlKey && event.key.toLowerCase() === "k") {
         event.preventDefault();

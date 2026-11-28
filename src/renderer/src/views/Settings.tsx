@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
-import type { ArtCacheStats } from "../../../shared/types";
+import type { ArtCacheStats, RpcConfig } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { dj } from "../lib/dj";
+import { rpc } from "../lib/rpc";
 import { THEMES } from "../lib/themes";
 import { useDj } from "../lib/useDj";
 import { useMirage } from "../lib/useMirage";
+import { useRpc } from "../lib/useRpc";
+import { IconRefresh } from "../components/Icons";
+
+/** Short labels for the ten bands, so the sliders fit on one line. */
+const EQ_LABELS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 
 const BACKDROPS: { id: Backdrop; label: string; hint: string }[] = [
   { id: "art", label: "Album art", hint: "Blurred cover behind the shell. Default." },
@@ -21,10 +27,52 @@ function megabytes(bytes: number): string {
 export function Settings(): JSX.Element {
   const { config, engine: engineVersion, recent, liked, sources, local } = useMirage();
   const d = useDj();
+  const { config: rpcCfg, status: rpcStatus } = useRpc();
+  const setRpc = (patch: Partial<RpcConfig>) => rpc.setConfig(patch);
   const [cache, setCache] = useState<ArtCacheStats | null>(null);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [health, setHealth] = useState<{ version: string; ageDays: number } | null>(null);
+  const [repairing, setRepairing] = useState(false);
+  const provider = dj.provider();
 
   useEffect(() => {
     void window.mirage.artStats().then(setCache).catch(() => setCache(null));
+    void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
+  }, []);
+
+  const repairEngine = async (): Promise<void> => {
+    setRepairing(true);
+    try {
+      const result = await window.mirage.engine.repair();
+      setHealth(await window.mirage.engine.health());
+      if (!result.ok) engine.clearError();
+    } finally {
+      setRepairing(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const read = async (): Promise<void> => {
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        if (cancelled) return;
+        // device labels are blank until the page has been granted media
+        // access at least once; ids are still stable, so the select works
+        // and the fallback label keeps it readable
+        setDevices(list.filter((device) => device.kind === "audiooutput"));
+      } catch {
+        if (!cancelled) setDevices([]);
+      }
+    };
+
+    void read();
+    navigator.mediaDevices?.addEventListener("devicechange", read);
+    return () => {
+      cancelled = true;
+      navigator.mediaDevices?.removeEventListener("devicechange", read);
+    };
   }, []);
 
   return (
@@ -87,6 +135,29 @@ export function Settings(): JSX.Element {
             </span>
           </div>
         ))}
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Stream engine</span>
+            <span className="field-hint block">
+              {repairing
+                ? "Replacing the binary…"
+                : health
+                  ? `yt-dlp ${health.version}${
+                      health.ageDays >= 0 ? ` · ${health.ageDays} days old` : ""
+                    }. Refreshes itself every five days.`
+                  : "Checking…"}
+            </span>
+          </div>
+          <button
+            className="pill"
+            type="button"
+            disabled={repairing}
+            onClick={() => void repairEngine()}
+          >
+            {repairing ? "Working" : "Repair"}
+          </button>
+        </div>
 
         <div className="row-field">
           <div>
@@ -209,19 +280,6 @@ export function Settings(): JSX.Element {
 
         <div className="field">
           <div className="field-head">
-            <span className="field-label">Base URL</span>
-          </div>
-          <input
-            className="text-field"
-            value={d.config.baseUrl}
-            placeholder="https://api.openai.com/v1"
-            onChange={(event) => dj.setConfig({ baseUrl: event.target.value })}
-            spellCheck={false}
-          />
-        </div>
-
-        <div className="field">
-          <div className="field-head">
             <span className="field-label">API key</span>
             <span className="field-hint">Leave empty for a local server.</span>
           </div>
@@ -235,17 +293,90 @@ export function Settings(): JSX.Element {
           />
         </div>
 
+        <div className="provider-strip">
+          <span className={`provider-dot${d.config.provider ? " is-live" : ""}`} aria-hidden />
+          <span className="provider-name">{provider.label}</span>
+          {provider.id === "custom" ? (
+            <span className="provider-note">No match - using the URL as typed</span>
+          ) : (
+            <span className="provider-note">
+              Detected from your {d.config.apiKey.trim() ? "key" : "endpoint"}
+            </span>
+          )}
+          <button
+            className="provider-apply"
+            type="button"
+            disabled={provider.id === "custom"}
+            onClick={() => {
+              const applied = dj.applyProvider();
+              if (applied.id !== "custom") void dj.refreshModels();
+            }}
+          >
+            Use recommended
+          </button>
+        </div>
+
         <div className="field">
           <div className="field-head">
-            <span className="field-label">Model</span>
+            <span className="field-label">Base URL</span>
+            {provider.id !== "custom" ? (
+              <span className="field-hint">{provider.baseUrl}</span>
+            ) : null}
           </div>
           <input
             className="text-field"
-            value={d.config.model}
-            placeholder="gpt-4o-mini"
-            onChange={(event) => dj.setConfig({ model: event.target.value })}
+            value={d.config.baseUrl}
+            placeholder="https://api.openai.com/v1"
+            onChange={(event) => dj.setConfig({ baseUrl: event.target.value })}
             spellCheck={false}
           />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Model</span>
+            <span className="field-hint">
+              {d.modelsLoading
+                ? "Reading the catalogue…"
+                : `${d.models.length} available`}
+            </span>
+          </div>
+          <div className="model-row">
+            <select
+              className="text-field model-select"
+              value={d.models.includes(d.config.model) ? d.config.model : "__custom"}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "__custom") return;
+                dj.setConfig({ model: value });
+              }}
+            >
+              {d.models.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                  {id === provider.recommended ? "  ·  recommended" : ""}
+                </option>
+              ))}
+              <option value="__custom">Custom…</option>
+            </select>
+            <button
+              className="model-refresh"
+              type="button"
+              title="Re-read the provider's model list"
+              onClick={() => void dj.refreshModels()}
+            >
+              <IconRefresh size={14} />
+            </button>
+          </div>
+          {d.models.includes(d.config.model) ? null : (
+            <input
+              className="text-field model-custom"
+              value={d.config.model}
+              placeholder={provider.recommended || "model id"}
+              onChange={(event) => dj.setConfig({ model: event.target.value })}
+              spellCheck={false}
+            />
+          )}
         </div>
 
         <div className="row-field">
@@ -323,6 +454,229 @@ export function Settings(): JSX.Element {
               Test
             </button>
           </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2 className="panel-title">Playback</h2>
+        <p className="field-hint block panel-note">
+          Two decks share one audio graph, so a transition is a fader move and
+          not a reload. Loudness is measured from the signal, because a
+          SoundCloud transcode and a local FLAC rarely ship a gain tag.
+        </p>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Crossfade</span>
+            <span className="field-hint block">
+              {config.crossfade
+                ? `${config.crossfade}s equal-power, both at the end of a track and on a skip.`
+                : "Off. Tracks change hard."}
+            </span>
+          </div>
+          <input
+            className="scrub scrub-compact"
+            type="range"
+            min={0}
+            max={12}
+            step={1}
+            value={config.crossfade}
+            onChange={(event) => engine.setCrossfade(Number(event.target.value))}
+            style={cssVars({ "--progress": `${(config.crossfade / 12) * 100}%` })}
+          />
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Loudness matching</span>
+            <span className="field-hint block">
+              Trim each track to the same level on the way in.
+            </span>
+          </div>
+          <button
+            className={`switch${config.normalize ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={config.normalize}
+            onClick={() => engine.setNormalize(!config.normalize)}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Equalizer</span>
+            <span className="field-hint">10 bands, ±12 dB</span>
+          </div>
+          <div className="eq-bank">
+            {EQ_LABELS.map((label, index) => (
+              <label className="eq-band" key={label}>
+                <input
+                  className="eq-slider"
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={config.eq[index] ?? 0}
+                  onChange={(event) =>
+                    engine.setEqBand(index, Number(event.target.value))
+                  }
+                  aria-label={`${label} Hz`}
+                />
+                <span className="eq-label">{label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="eq-foot">
+            <span className="field-hint">
+              {config.eq.every((gain) => gain === 0) ? "Flat" : "Custom"}
+            </span>
+            <button className="link-button" type="button" onClick={() => engine.resetEq()}>
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Output</span>
+            <span className="field-hint">Independent of the system default.</span>
+          </div>
+          <select
+            className="text-field"
+            value={config.outputDevice}
+            onChange={(event) => void engine.setOutputDevice(event.target.value)}
+          >
+            <option value="">System default</option>
+            {devices.map((device, index) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label || `Output ${index + 1}`}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2 className="panel-title">Discord presence</h2>
+        <p className="field-hint block panel-note">
+          Mirage speaks the Discord IPC protocol directly - no library, no
+          login. Make an application at discord.com/developers, then paste its
+          Application ID here.
+        </p>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Show what I'm playing</span>
+            <span className="field-hint block">
+              {rpcStatus.connected
+                ? "Connected to Discord."
+                : rpcStatus.detail || "Off."}
+            </span>
+          </div>
+          <button
+            className={`switch${rpcCfg.enabled ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={rpcCfg.enabled}
+            onClick={() => setRpc({ enabled: !rpcCfg.enabled })}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Application ID</span>
+          </div>
+          <input
+            className="text-field"
+            value={rpcCfg.clientId}
+            placeholder="123456789012345678"
+            onChange={(event) => setRpc({ clientId: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Line 1</span>
+            <span className="field-hint">{"{title} {artist} {album}"}</span>
+          </div>
+          <input
+            className="text-field"
+            value={rpcCfg.detailsTemplate}
+            onChange={(event) => setRpc({ detailsTemplate: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Line 2</span>
+            <span className="field-hint">{"{artist} {source}"}</span>
+          </div>
+          <input
+            className="text-field"
+            value={rpcCfg.stateTemplate}
+            onChange={(event) => setRpc({ stateTemplate: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Elapsed timer</span>
+            <span className="field-hint block">Counts up from the playhead.</span>
+          </div>
+          <button
+            className={`switch${rpcCfg.showTimestamps ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={rpcCfg.showTimestamps}
+            onClick={() => setRpc({ showTimestamps: !rpcCfg.showTimestamps })}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Cover art</span>
+            <span className="field-hint block">
+              Send the resolved album cover instead of the app mark.
+            </span>
+          </div>
+          <button
+            className={`switch${rpcCfg.largeImage === "album" ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={rpcCfg.largeImage === "album"}
+            onClick={() =>
+              setRpc({ largeImage: rpcCfg.largeImage === "album" ? "app" : "album" })
+            }
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Source button</span>
+            <span className="field-hint block">
+              A "Listen on …" link under the card. Discord allows two; one is enough.
+            </span>
+          </div>
+          <button
+            className={`switch${rpcCfg.showButtons ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={rpcCfg.showButtons}
+            onClick={() => setRpc({ showButtons: !rpcCfg.showButtons })}
+          >
+            <span className="switch-knob" />
+          </button>
         </div>
       </section>
 
