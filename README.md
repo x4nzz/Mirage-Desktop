@@ -1,7 +1,8 @@
 # Mirage Desktop
 
-A BitChord-shaped music player for the desktop. YouTube Music, SoundCloud and a
-folder on your own disk, in one queue, built in Liquid Glass.
+A BitChord-shaped music player for the desktop. YouTube Music, SoundCloud, a
+folder on your own disk and your Spotify library, in one queue, built in
+Liquid Glass.
 
 ![status](https://img.shields.io/badge/version-0.4.0-7c5cff)
 ![license](https://img.shields.io/badge/license-MIT-4ad9ff)
@@ -20,8 +21,9 @@ folder on your own disk, in one queue, built in Liquid Glass.
 
 ## What it does
 
-- **Three sources, one queue.** YouTube Music and SoundCloud through `yt-dlp`.
-  Local files through a tag reader with no native dependency.
+- **Four sources, one queue.** YouTube Music and SoundCloud through `yt-dlp`.
+  Local files through a tag reader with no native dependency. Your Spotify
+  library, played from YouTube.
 - **A real audio graph, not one `<audio>` tag.** Two decks share a fixed
   pipeline - ten biquad filters, a loudness trim, a soft limiter, a master gain.
   A track change is a fader move, so a crossfade is possible at all.
@@ -44,6 +46,15 @@ folder on your own disk, in one queue, built in Liquid Glass.
   ranked by where the last timestamp lands. Click a line to seek.
 - **Local files stay local.** Reads ID3v2.3/2.4, FLAC and MP4 tags directly, then
   serves everything through a private `mirage://` scheme. Nothing is uploaded.
+- **Accounts are a browser, not an API key.** YouTube, SoundCloud and Spotify
+  each open their own login page in a window; the cookies stay in the app and
+  are written out as the Netscape jar `yt-dlp` reads. Signing in is optional,
+  and a signed-in YouTube session is also what stops the resolver being treated
+  as a bot on a strict network.
+- **Spotify is a library, not a stream.** Spotify will not hand a desktop app an
+  audio URL, so the saved tracks are read from the signed-in session and played
+  from the matching YouTube recording. Matching scores on title, artist and
+  duration, and refuses to substitute a different song.
 - **Six themes.** Mirage, Noir, Vitrine, Chroma, Ember, Slate. Each one is a bag
   of CSS custom properties, so switching is instant and nothing reloads. The
   accent still comes from the cover.
@@ -134,6 +145,10 @@ Or call the shim directly: `npm.cmd install`, `npm.cmd run dev`.
 - `yt-dlp` is spawned with the shell's proxy environment removed. Chromium reads
   the Windows proxy settings, not `http_proxy`, and a resolver and a player on
   two different routes produce URLs that 403 on contact.
+- Spotify's token endpoint sits behind a filter that checks the TLS fingerprint,
+  so it is called from a hidden Chromium page rather than from the main process.
+  On a network that blocks that path outright, the Spotify source stays empty
+  and everything else is unaffected.
 
 ## License
 
