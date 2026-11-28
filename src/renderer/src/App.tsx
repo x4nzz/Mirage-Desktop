@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { engine } from "./lib/engine";
 import { applyTheme } from "./lib/themes";
+import { useArtSrc } from "./lib/art";
 import { installMediaSession } from "./lib/mediasession";
 import { useMirage } from "./lib/useMirage";
 import { TitleBar } from "./components/TitleBar";
@@ -32,6 +33,9 @@ function isTyping(target: EventTarget | null): boolean {
 
 export function App(): JSX.Element {
   const s = useMirage();
+  // the bed is a CSS background, which has the same custom-scheme restriction
+  // an image element has - so it goes through the same resolver
+  const bedArt = useArtSrc(s.track?.artFull || s.track?.artHi || s.track?.artUrl);
 
   /* theme + accent + config -> css custom properties on :root */
   useEffect(() => {
@@ -51,12 +55,11 @@ export function App(): JSX.Element {
 
   /* the art bed behind everything */
   useEffect(() => {
-    const art = s.track?.artFull || s.track?.artHi || s.track?.artUrl;
     document.documentElement.style.setProperty(
       "--art",
-      art ? `url("${art}")` : "none"
+      bedArt ? `url("${bedArt}")` : "none"
     );
-  }, [s.track]);
+  }, [bedArt]);
 
   /* global keys */
   useEffect(() => {

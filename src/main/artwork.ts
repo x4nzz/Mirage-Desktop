@@ -2,7 +2,6 @@ import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ArtistAlbum, ArtistProfile, Track } from "../shared/types";
-import { cacheArt } from "./artcache";
 import { getJson, settle } from "./net";
 import { scoreMatch } from "./match";
 
@@ -327,8 +326,12 @@ export async function resolveArtwork(
 ): Promise<string | null> {
   const hit = await canonical(track);
   if (!hit?.url) return null;
-  const remote = sized(hit.url, hit.provider, size);
-  return cacheArt(remote).catch(() => remote);
+  // The URL goes out as https rather than through `mirage://art/`. Chromium
+  // refuses a custom scheme in an image element ("src can only be of
+  // http/https/data/blob"), so a disk-cached cover rendered as a grey hole -
+  // and the same URL is what the Discord presence and the OS media card need.
+  // The CDN's own cache headers do the caching that the disk cache was for.
+  return sized(hit.url, hit.provider, size);
 }
 
 /**

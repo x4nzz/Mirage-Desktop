@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { engine } from "../lib/engine";
+import { useArtSrc } from "../lib/art";
 import { cssVars } from "../lib/css";
 import { artistLine, formatTime } from "../lib/format";
 import { useMirage } from "../lib/useMirage";
@@ -52,7 +53,7 @@ export function NowPlaying(): JSX.Element | null {
 
   if (!s.nowPlayingOpen || !s.track) return null;
 
-  const art = s.track.artHi || s.track.artFull || s.track.artUrl;
+  const art = useArtSrc(s.track.artHi || s.track.artFull || s.track.artUrl);
   const duration = s.duration || s.track.durationMs;
   const progress = duration > 0 ? Math.min(1, s.position / duration) : 0;
   const liked = engine.isLiked(s.track);

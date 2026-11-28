@@ -23,7 +23,7 @@ import { followedArtists, playlists, playlistTracks, savedTracks } from "./sourc
 import * as ytlibrary from "./sources/ytlibrary";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
-import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
+import { proxied, serveStream } from "./stream-proxy";import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
 import { warm as warmInnertube } from "./sources/innertube";
 import { warm as warmSoundCloud } from "./sources/soundcloud-api";
 
@@ -52,6 +52,9 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: true,
       stream: true,
+      // the renderer is a `file://` page, so every mirage:// request is
+      // cross-origin; without this the fetch is refused before the handler runs
+      corsEnabled: true,
       bypassCSP: false,
     },
   },
@@ -100,6 +103,9 @@ async function serve(file: string, request: Request): Promise<Response> {
         "Content-Range": `bytes ${start}-${end}/${info.size}`,
         "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
+        // the audio graph is a CORS consumer: a local file loaded into a
+        // MediaElementSource is silent without this
+        "Access-Control-Allow-Origin": "*",
       },
     });
   }
@@ -112,6 +118,7 @@ async function serve(file: string, request: Request): Promise<Response> {
       "Content-Length": String(info.size),
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": "*",
     },
   });
 }
@@ -119,6 +126,10 @@ async function serve(file: string, request: Request): Promise<Response> {
 async function handleMirage(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const name = decodeURIComponent(url.pathname.replace(/^\//, ""));
+
+  if (url.hostname === "stream") {
+    return serveStream(request);
+  }
 
   if (url.hostname === "art") {
     return serveArt(name, request.headers.get("Range"));
@@ -202,7 +213,10 @@ ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: 
 
 ipcMain.handle("stream", async (_event, track: Track, fresh?: boolean): Promise<StreamReply> => {
   try {
-    return await resolveStream(track, Boolean(fresh));
+    const reply = await resolveStream(track, Boolean(fresh));
+    // googlevideo sends no ACAO, and a CORS-tainted element is silent through
+    // the audio graph - so those bytes are re-served by the proxy
+    return { ...reply, url: proxied(reply.url) };
   } catch (error) {
     if (isUnplayable(error)) {
       return { unplayable: true, reason: error.message };

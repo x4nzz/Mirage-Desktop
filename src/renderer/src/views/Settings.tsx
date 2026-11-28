@@ -178,10 +178,11 @@ export function Settings(): JSX.Element {
       <section className="panel" hidden={section !== "accounts"}>
         <h2 className="panel-title">Accounts</h2>
         <p className="field-hint block panel-note">
-          Signing in is optional and it is the same thing a browser does: the
-          provider's own login page, and the cookies it leaves behind. A
-          signed-in session is also what stops YouTube treating a stream
-          request as a bot.
+          Signing in is the same thing a browser does: the provider's own login
+          page, and the cookies it leaves behind. A signed-in YouTube session is
+          also what stops YouTube treating a stream request as a bot, and it is
+          what lets Library read your playlists, liked songs and followed
+          artists.
         </p>
 
         {accounts.map((account) => {

@@ -115,6 +115,16 @@ const inflight = new Map<string, Promise<StreamResult>>();
 let disk: Record<string, CacheEntry> | null = null;
 let writeTimer: NodeJS.Timeout | null = null;
 
+/**
+ * Bumped whenever the resolver changes who mints the URL.
+ *
+ * A cached URL outlives the code that made it, so a build that stops trusting
+ * InnerTube would keep handing out InnerTube URLs for four hours - and those
+ * URLs serve one megabyte and then 403. The version is the cache's own
+ * migration: anything written under an older resolver is discarded on read.
+ */
+const CACHE_VERSION = 2;
+
 function diskPath(): string {
   return join(app.getPath("userData"), "streams.json");
 }
@@ -124,9 +134,10 @@ async function loadDisk(): Promise<void> {
   disk = {};
   try {
     const raw = await readFile(diskPath(), "utf8");
-    const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
+    const parsed = JSON.parse(raw) as { v?: number; entries?: Record<string, CacheEntry> };
+    if (parsed.v !== CACHE_VERSION || !parsed.entries) return;
     const now = Date.now();
-    for (const [key, entry] of Object.entries(parsed)) {
+    for (const [key, entry] of Object.entries(parsed.entries)) {
       // a URL with under ten minutes left is not worth trusting to a queue
       if (entry?.url && entry.expiresAt - now > 10 * 60 * 1000) disk[key] = entry;
     }
@@ -141,11 +152,13 @@ function persist(): void {
     writeTimer = null;
     if (!disk) return;
     const now = Date.now();
-    const payload: Record<string, CacheEntry> = {};
+    const entries: Record<string, CacheEntry> = {};
     for (const [key, entry] of Object.entries(disk)) {
-      if (entry.expiresAt > now) payload[key] = entry;
+      if (entry.expiresAt > now) entries[key] = entry;
     }
-    void writeFile(diskPath(), JSON.stringify(payload), "utf8").catch(() => undefined);
+    void writeFile(diskPath(), JSON.stringify({ v: CACHE_VERSION, entries }), "utf8").catch(
+      () => undefined
+    );
   }, 1_000);
 }
 

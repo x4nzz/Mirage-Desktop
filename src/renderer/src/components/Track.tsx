@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Track } from "../../../shared/types";
 import { artistLine } from "../lib/format";
 import { engine } from "../lib/engine";
+import { useArtSrc } from "../lib/art";
 import { openTrackMenu } from "../lib/menu";
 
 interface CoverProps {
@@ -52,6 +53,9 @@ export function Cover({
   }, [track]);
 
   const src = sources[step];
+  // local covers and cached art arrive as `mirage://`, which an image element
+  // refuses; the hook turns those into object URLs and passes https through
+  const paint = useArtSrc(src);
 
   return (
     <div
@@ -64,10 +68,10 @@ export function Cover({
       }}
       title={track?.title}
     >
-      {src ? (
+      {paint ? (
         <img
-          key={src}
-          src={src}
+          key={paint}
+          src={paint}
           alt=""
           loading="lazy"
           draggable={false}
@@ -159,7 +163,9 @@ export function TrackRow({
       className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}${
         reason ? " is-unavailable" : ""
       }`}
-      onDoubleClick={reason ? undefined : onPlay}
+      // one click plays, the way every streaming client does it. The art button
+      // below stops propagation so a click on the sleeve is still one play.
+      onClick={reason ? undefined : onPlay}
       onContextMenu={(event) => {
         event.preventDefault();
         openTrackMenu(track, event);
@@ -182,7 +188,14 @@ export function TrackRow({
       <button
         className="track-art-button"
         type="button"
-        onClick={reason ? undefined : onPlay}
+        onClick={
+          reason
+            ? undefined
+            : (event) => {
+                event.stopPropagation();
+                onPlay();
+              }
+        }
         title={reason ? "Unavailable" : "Play"}
         disabled={Boolean(reason)}
       >

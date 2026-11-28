@@ -115,6 +115,22 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
 const streamCache = new Map<string, StreamResult>();
 const STREAM_TTL = 4 * 60 * 60 * 1000;
 
+/**
+ * yt-dlp is the authority for playback, not InnerTube.
+ *
+ * InnerTube still answers with a URL and the URL still returns a valid MP4
+ * header - but since the PO-token requirement landed it serves exactly one
+ * megabyte and then answers 403. Measured on every IOS-client URL tried:
+ * `bytes=0-1048575` is 206, `bytes=1048576-2097151` is 403. A media element
+ * that gets one megabyte of a four-megabyte track fails in the demuxer with
+ * "format error", which is the failure this used to ship.
+ *
+ * yt-dlp is slower (about 3.6 s cold) and correct, because it runs the
+ * signature and `n` transforms through a JS runtime. Its URL served four
+ * consecutive megabytes without a complaint. So it resolves first, and
+ * InnerTube is the fallback for the day yt-dlp is the broken one - search and
+ * radio still go through InnerTube, where it is fast and has no such cap.
+ */
 export async function resolveStream(track: Track): Promise<StreamResult> {
   const cached = streamCache.get(track.id);
   if (cached && cached.expiresAt > Date.now()) return cached;
@@ -122,16 +138,6 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
   let result: StreamResult | null = null;
 
   try {
-    result = await innertube.resolve(track.id);
-  } catch (error) {
-    // InnerTube threw, or its breaker is open. yt-dlp is the answer to both,
-    // and its own client ladder is what makes it worth the spawn.
-    console.log(
-      `[ytmusic] innertube miss for ${track.id}: ${String(error).slice(0, 120)}`
-    );
-  }
-
-  if (!result) {
     const out = await runYtDlp(
       [
         "-f",
@@ -150,6 +156,14 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
 
     if (!url) throw new Error("no stream URL returned");
     result = { url, expiresAt: Date.now() + STREAM_TTL };
+  } catch (error) {
+    console.log(
+      `[ytmusic] yt-dlp miss for ${track.id}: ${String(error).slice(0, 120)}`
+    );
+  }
+
+  if (!result) {
+    result = await innertube.resolve(track.id);
   }
 
   streamCache.set(track.id, result);
