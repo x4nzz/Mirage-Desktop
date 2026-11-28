@@ -615,6 +615,14 @@ class MirageEngine {
       }
 
       this.set({ playing: true, buffering: false, error: null });
+
+      // The deck knows the real length even when the adapter did not: a local
+      // WAV carries no tag the scanner reads, so `durationMs` arrives as 0 and
+      // the scrubber clamps the clock to zero while the file plays.
+      const deck = audioGraph.active;
+      if (deck && Number.isFinite(deck.duration) && deck.duration > 0) {
+        this.set({ duration: deck.duration * 1000 });
+      }
       this.pushRecent(track);
       void this.refreshAccent(track);
       void this.loadLyrics(track);

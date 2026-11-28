@@ -51,10 +51,15 @@ function SeekBar({ duration }: { duration: number }): JSX.Element {
       const node = input.current;
       const label = elapsed.current;
       if (node && label && !dragging.current) {
-        const total = Math.max(1, duration);
-        const now = Math.min(Math.max(0, engine.clock()), total);
-        node.value = String(now);
-        node.style.setProperty("--progress", `${(now / total) * 100}%`);
+        // A track can arrive without a length - a local file with no tags is
+        // the common one - and the deck learns it a moment later. Until then
+        // the clock runs unclamped instead of being pinned to 0:00 by a
+        // `Math.max(1, duration)`.
+        const now = Math.max(0, engine.clock());
+        const total = duration > 0 ? duration : 0;
+        const value = total ? Math.min(now, total) : now;
+        node.value = String(value);
+        node.style.setProperty("--progress", total ? `${(value / total) * 100}%` : "0%");
         label.textContent = formatTime(now);
       }
       frame = requestAnimationFrame(tick);
