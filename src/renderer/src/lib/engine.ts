@@ -657,6 +657,11 @@ class MirageEngine {
 
   /** The live playhead in ms, read straight off the active deck. */
   clock(): number {
+    // While a new stream is attaching, the deck still holds the previous
+    // track's playhead. Reading it then paints the old time under the new
+    // title - a 4:14 song showing 2:26 and a play button for a second and a
+    // half. The store's position is authoritative during a load.
+    if (this.state.buffering) return this.state.position;
     const audio = audioGraph.active;
     if (!audio || audio.readyState === 0) return this.state.position;
     return audio.currentTime * 1000;
