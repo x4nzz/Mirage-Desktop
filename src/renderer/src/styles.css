@@ -1189,6 +1189,15 @@ p {
   flex: 1;
 }
 
+/* Length is a column, not a hover reveal: a queue is scanned by duration. */
+.track-duration {
+  flex: 0 0 auto;
+  padding-left: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub-2);
+}
+
 .track-title {
   font-size: 13px;
   font-weight: 560;
@@ -2454,6 +2463,10 @@ p {
   display: flex;
   flex-direction: column;
   padding: 12px 34px 22px;
+  /* Opaque base under the art bed: a 96.5% veil still let the page behind
+     show as ghost text through the lyrics. The bed is the decoration, not
+     the app underneath it. */
+  background: var(--bg);
   animation: np-in 300ms var(--ease-out) both;
 }
 
@@ -2461,6 +2474,34 @@ p {
   from {
     opacity: 0;
   }
+}
+
+/* The overlay is full-bleed behind the frameless titlebar, so the header
+   starts below it: the close button sat under the drag strip and could not
+   be hit. 38px of chrome, then the row. */
+.np-head {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  margin-top: 26px;
+}
+
+.np-kicker {
+  justify-self: center;
+  min-width: 0;
+  max-width: 58vw;
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.52);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .art-bed-stack {
@@ -2633,25 +2674,25 @@ p {
 }
 
 .lyric-line[data-distance="1"] {
-  opacity: 0.46;
+  opacity: 0.56;
   filter: blur(0.25px);
   transform: scale(0.962);
 }
 
 .lyric-line[data-distance="2"] {
-  opacity: 0.3;
+  opacity: 0.4;
   filter: blur(0.6px);
   transform: scale(0.928);
 }
 
 .lyric-line[data-distance="3"] {
-  opacity: 0.2;
+  opacity: 0.3;
   filter: blur(1px);
   transform: scale(0.902);
 }
 
 .lyric-line[data-distance="4"] {
-  opacity: 0.12;
+  opacity: 0.22;
   filter: blur(1.4px);
   transform: scale(0.886);
 }
@@ -2663,7 +2704,7 @@ p {
 
 /* the karaoke sweep: white up to the sung position, then a dimmer white for
    the rest of the line. The unsung half sits above every neighbour's opacity
-   (0.46), so the current line is always the brightest thing on the sheet and
+   (0.56), so the current line is always the brightest thing on the sheet and
    the sweep is a brightening rather than a wash. */
 
 .lyric-line.is-active {
@@ -2671,8 +2712,8 @@ p {
     90deg,
     #ffffff 0%,
     #ffffff calc(var(--fill, 0%) - 2.5%),
-    rgba(255, 255, 255, 0.58) var(--fill, 0%),
-    rgba(255, 255, 255, 0.58) 100%
+    rgba(255, 255, 255, 0.66) var(--fill, 0%),
+    rgba(255, 255, 255, 0.66) 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -2926,6 +2967,14 @@ p {
   gap: 24px;
 }
 
+/* The label column is the one that grows. Without this its long hint refuses
+   to shrink and pushes a fixed-width control out past the panel edge - the
+   crossfade slider used to render half off the window. */
+.row-field > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* A control that needs a row of its own under its label: the hint gets a
    measure, the chips get the full width beneath it. */
 .row-field.row-stack {
@@ -3014,11 +3063,14 @@ p {
   background: #08090d;
 }
 
+/* Status, not a warning: a hairline pill in body type. Tinting these with the
+   cover accent turned "ready" yellow on one album and red on the next. */
 .badge {
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(var(--accent2-rgb), 0.14);
-  color: var(--accent-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--sub);
   font-size: 11px;
   font-weight: 560;
   letter-spacing: -0.004em;
@@ -3026,7 +3078,7 @@ p {
 }
 
 .badge-quiet {
-  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--sub-2);
 }
 
@@ -3315,7 +3367,9 @@ body {
 
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  /* Six themes, three across: two even rows, at every window size. The
+     auto-fill version left a stranded pair on the second row. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 4px;
 }
@@ -3680,11 +3734,11 @@ body {
 .dj-tool {
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(var(--accent2-rgb), 0.1);
-  color: rgba(var(--accent2-rgb), 0.95);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hairline);
+  color: var(--sub);
   font-size: 10.5px;
   letter-spacing: 0.01em;
-  border: 1px solid rgba(var(--accent2-rgb), 0.18);
 }
 
 .dj-tool.is-failed {

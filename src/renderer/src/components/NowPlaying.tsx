@@ -36,6 +36,9 @@ const SOURCE_LABEL: Record<string, string> = {
  */
 export function NowPlaying(): JSX.Element | null {
   const s = useMirage();
+  // Called before the early return: hooks cannot sit behind a conditional, and
+  // this one owns the object-URL fetch for local covers.
+  const art = useArtSrc(s.track?.artHi || s.track?.artFull || s.track?.artUrl);
 
   useEffect(() => {
     if (!s.nowPlayingOpen) return;
@@ -53,7 +56,6 @@ export function NowPlaying(): JSX.Element | null {
 
   if (!s.nowPlayingOpen || !s.track) return null;
 
-  const art = useArtSrc(s.track.artHi || s.track.artFull || s.track.artUrl);
   const duration = s.duration || s.track.durationMs;
   const progress = duration > 0 ? Math.min(1, s.position / duration) : 0;
   const liked = engine.isLiked(s.track);

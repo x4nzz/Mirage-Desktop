@@ -19,6 +19,11 @@ Liquid Glass.
   <img src="screenshots/discord.png" width="49%" alt="Discord presence" />
 </p>
 
+<p align="center">
+  <img src="screenshots/search.png" width="49%" alt="Search" />
+  <img src="screenshots/library.png" width="49%" alt="Library" />
+</p>
+
 ## What it does
 
 - **Four sources, one queue.** YouTube Music through InnerTube in-process, with
@@ -169,8 +174,8 @@ Or call the shim directly: `npm.cmd install`, `npm.cmd run dev`.
 
 - No account or API key needed for YouTube Music, SoundCloud or local files.
   Keys are only for the DJ, the voice and Discord presence.
-- AI keys are kept in the renderer's `localStorage`. They never leave your
-  machine except in the request to the provider you configured.
+- An AI key is written once and never read back: the window sends a request,
+  and the main process substitutes the stored value on the way out.
 - Stream URLs are cached to disk and re-resolved on failure.
 - Artwork candidates under a 0.62 match score are rejected, so a video thumbnail
   is never replaced by a wrong album.

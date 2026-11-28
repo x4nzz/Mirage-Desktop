@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Track } from "../../../shared/types";
-import { artistLine } from "../lib/format";
+import { artistLine, formatTime } from "../lib/format";
 import { engine } from "../lib/engine";
 import { useArtSrc } from "../lib/art";
 import { openTrackMenu } from "../lib/menu";
@@ -224,6 +224,10 @@ export function TrackRow({
           {!reason && track.album ? ` · ${track.album}` : ""}
         </span>
       </div>
+
+      {track.durationMs > 0 && (
+        <span className="track-duration">{formatTime(track.durationMs)}</span>
+      )}
 
       {onLike && (
         <button
