@@ -92,12 +92,14 @@ export function Home(): JSX.Element {
         <div className="page-actions">
           {resume ? (
             <button
-              className="round-play"
+              className="resume-pill"
               type="button"
-              title={playing ? "Pause" : "Play"}
+              title={`${playing ? "Pause" : "Resume"} ${resume.title}`}
               onClick={() => void engine.toggle()}
             >
-              <IconPlay size={15} />
+              <IconPlay size={11} />
+              <span className="resume-pill-label">{playing ? "Pause" : "Resume"}</span>
+              <span className="resume-pill-track">{resume.title}</span>
             </button>
           ) : null}
         </div>
