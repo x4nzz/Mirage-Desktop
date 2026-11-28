@@ -1482,36 +1482,45 @@ p {
   margin-top: 6px;
 }
 
-.top-artist {
+/* Apple Music's top result, not a wide banner with an avatar in it. A square
+   portrait at the size of a record sleeve, the name under it, and nothing
+   filled behind it - the card was the only solid slab left in the app. */
+.top-result {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  max-width: 520px;
-  padding: 10px;
-  border: none;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  text-align: left;
-  transition: background-color 140ms ease;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
-.top-artist:hover {
-  background: rgba(255, 255, 255, 0.07);
+.top-artist {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: 184px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
 }
 
 .top-artist-art {
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
-  width: 76px;
-  height: 76px;
+  width: 184px;
+  height: 184px;
   overflow: hidden;
-  border-radius: 50%;
-  background: linear-gradient(150deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03));
-  color: var(--sub);
-  font-size: 26px;
-  font-weight: 600;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color: var(--sub-2);
+  font-size: 44px;
+  font-weight: 500;
+  transition: filter 160ms ease;
+}
+
+.top-artist:hover .top-artist-art {
+  filter: brightness(1.12);
 }
 
 .top-artist-art img {
@@ -1520,17 +1529,43 @@ p {
   object-fit: cover;
 }
 
+/* With no portrait there is no sleeve to show, and a 184px empty square reads
+   as a broken image. The row collapses to the size of its content instead. */
+.top-artist.is-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  width: auto;
+  max-width: 420px;
+}
+
+.top-artist.is-compact .top-artist-art {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  font-size: 20px;
+}
+
+.top-artist.is-compact .top-artist-text {
+  width: auto;
+}
+
+.top-artist.is-compact .top-artist-name {
+  font-size: 17px;
+}
+
 .top-artist-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
+  width: 100%;
   min-width: 0;
 }
 
 .top-artist-name {
-  font-size: 21px;
-  font-weight: 660;
-  letter-spacing: -0.026em;
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.014em;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1538,7 +1573,7 @@ p {
 }
 
 .top-artist-kind {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--sub-2);
 }
 
@@ -1567,19 +1602,20 @@ p {
 .artist-hero {
   position: relative;
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   align-items: end;
-  gap: 26px;
+  gap: 30px;
   padding-bottom: 6px;
 }
 
 .artist-portrait {
   position: relative;
-  width: 216px;
-  height: 216px;
+  width: 248px;
+  height: 248px;
   overflow: hidden;
-  border-radius: 14px;
-  background: linear-gradient(150deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02));
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
 .artist-portrait img {
@@ -1621,10 +1657,10 @@ p {
 
 .artist-name {
   margin: 0;
-  font-size: clamp(38px, 5.2vw, 74px);
+  font-size: clamp(36px, 4.2vw, 60px);
   font-weight: 720;
-  letter-spacing: -0.045em;
-  line-height: 0.98;
+  letter-spacing: -0.042em;
+  line-height: 1;
   color: var(--text);
 }
 

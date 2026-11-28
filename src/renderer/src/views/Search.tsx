@@ -215,7 +215,7 @@ export function Search(): JSX.Element {
         <section className="top-result">
           <h2 className="section-title">Top result</h2>
           <button
-            className="top-artist"
+            className={`top-artist${portrait && !portraitBroken ? "" : " is-compact"}`}
             type="button"
             onClick={() => void engine.openArtist(lead.name)}
           >
