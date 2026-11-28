@@ -1,6 +1,7 @@
 import type { StreamResult, Track } from "../../shared/types";
 import { runYtDlp } from "../ytdlp";
 import { UnplayableError, isDrm } from "./errors";
+import * as api from "./soundcloud-api";
 
 /**
  * SoundCloud, through yt-dlp rather than the private v2 API.
@@ -59,6 +60,12 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
+  // The account's own web API first: ~340 ms against a process spawn. It is a
+  // fast path, not the authority, so a scrape that fails costs one slow search
+  // rather than an empty list.
+  const fast = await api.search(trimmed, limit).catch(() => null);
+  if (fast?.length) return fast;
+
   const out = await runYtDlp(
     [
       `scsearch${limit}:${trimmed}`,
@@ -95,6 +102,18 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
   const cached = streamCache.get(track.url);
   if (cached && cached.expiresAt > Date.now()) return cached;
 
+  const remember = (result: StreamResult): StreamResult => {
+    streamCache.set(track.url, result);
+    if (streamCache.size > 200) {
+      const oldest = streamCache.keys().next().value;
+      if (oldest) streamCache.delete(oldest);
+    }
+    return result;
+  };
+
+  const fast = await api.resolveStream(track).catch(() => null);
+  if (fast) return remember(fast);
+
   try {
     const out = await runYtDlp(
       ["-f", "bestaudio/best", "-g", "--no-playlist", track.url],
@@ -113,14 +132,8 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
       expiresAt: Date.now() + STREAM_TTL,
       hls: /\.m3u8(\?|$)/i.test(url) || url.includes("m3u8"),
     };
-    streamCache.set(track.url, result);
 
-    if (streamCache.size > 200) {
-      const oldest = streamCache.keys().next().value;
-      if (oldest) streamCache.delete(oldest);
-    }
-
-    return result;
+    return remember(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // Go+ tracks answer every format with a DRM manifest. Retrying is a

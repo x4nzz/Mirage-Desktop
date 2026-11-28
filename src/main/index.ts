@@ -24,6 +24,7 @@ import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
 import { warm as warmInnertube } from "./sources/innertube";
+import { warm as warmSoundCloud } from "./sources/soundcloud-api";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -399,6 +400,9 @@ void app.whenReady().then(() => {
   // InnerTube's client build is the expensive half of the first search. It is
   // started after the window has painted so it never competes with startup.
   setTimeout(warmInnertube, 1_200);
+  // Same for SoundCloud's client id: one scrape now, or one scrape while the
+  // first search waits on it.
+  setTimeout(warmSoundCloud, 2_000);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
