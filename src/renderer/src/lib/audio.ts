@@ -313,15 +313,7 @@ export class AudioGraph {
     this.activeIndex = toIndex;
     this.startNormalisation();
 
-    if (crossfadeSeconds > 0 && from.el.src) {
-      this.fade(from.gain.gain, 1, 0, crossfadeSeconds);
-      this.fade(to.gain.gain, 0, 1, crossfadeSeconds);
-    } else {
-      from.el.pause();
-      from.gain.gain.cancelScheduledValues(this.context!.currentTime);
-      from.gain.gain.value = 0;
-      to.gain.gain.value = 1;
-    }
+    this.handoff(from, to, crossfadeSeconds);
 
     // a second deck left loaded keeps the next handoff instant
     this.pendingNext = null;
@@ -363,15 +355,7 @@ export class AudioGraph {
     this.activeIndex = toIndex;
     this.startNormalisation();
 
-    if (seconds > 0 && from.el.src) {
-      this.fade(from.gain.gain, 1, 0, seconds);
-      this.fade(to.gain.gain, 0, 1, seconds);
-    } else {
-      from.el.pause();
-      from.gain.gain.cancelScheduledValues(this.context!.currentTime);
-      from.gain.gain.value = 0;
-      to.gain.gain.value = 1;
-    }
+    this.handoff(from, to, seconds);
     return true;
   }
 
@@ -568,6 +552,38 @@ export class AudioGraph {
   /* ----------------------------------------------------------
      internals
      ---------------------------------------------------------- */
+
+  /**
+   * Move the signal from one deck to the other.
+   *
+   * Both paths end the same way: the outgoing deck is paused and muted. A
+   * crossfade leaves it silent but still decoding, so a timer parks it once
+   * the fader has landed - otherwise a 12 s fade buys a full track's worth of
+   * decode for a deck nobody can hear. The timer checks that the deck did not
+   * become active again in the meantime, which happens on a rapid skip.
+   */
+  private handoff(from: Deck, to: Deck, seconds: number): void {
+    if (seconds > 0 && from.el.src) {
+      this.fade(from.gain.gain, 1, 0, seconds);
+      this.fade(to.gain.gain, 0, 1, seconds);
+
+      if (this.fadeTimer !== null) window.clearTimeout(this.fadeTimer);
+      this.fadeTimer = window.setTimeout(() => {
+        this.fadeTimer = null;
+        if (!this.context || !this.decks) return;
+        if (this.decks[this.activeIndex] === from) return;
+        from.el.pause();
+        from.gain.gain.cancelScheduledValues(this.context.currentTime);
+        from.gain.gain.value = 0;
+      }, Math.round(seconds * 1000) + 60);
+      return;
+    }
+
+    from.el.pause();
+    from.gain.gain.cancelScheduledValues(this.context!.currentTime);
+    from.gain.gain.value = 0;
+    to.gain.gain.value = 1;
+  }
 
   private fade(
     param: AudioParam,

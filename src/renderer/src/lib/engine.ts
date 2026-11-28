@@ -487,11 +487,15 @@ class MirageEngine {
       .stream(next)
       .then(async (reply) => {
         if (this.staging !== key) return;
+        // Release the guard once the bytes are in the idle deck: it exists to
+        // stop a second request for the same track while the first is in
+        // flight, not to remember what was staged. Left set, a repeat-one
+        // queue could never stage the same track twice.
+        this.staging = "";
         if ("unplayable" in reply) {
           // learned early, which is the point of preloading: the queue can
           // skip a dead track without the user ever hearing a gap
           this.markUnavailable(next, reply.reason);
-          this.staging = "";
           return;
         }
         await audioGraph.preload(reply.url, reply.hls);

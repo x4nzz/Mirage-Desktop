@@ -101,7 +101,76 @@ export function Search(): JSX.Element {
         <p className="view-sub">One queue. Every source drops into it.</p>
       </header>
 
-      {needsFolder ? (
+      <div className="search-bar">
+        <div className="search-field">
+          <IconSearch size={19} />
+          <input
+            ref={inputRef}
+            value={s.query}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submit();
+              if (event.key === "Escape") {
+                engine.setQuery("");
+                run("");
+              }
+            }}
+            placeholder="Songs, artists, albums…"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          {s.searching && <span className="spinner" />}
+        </div>
+
+        <div className="search-filter">
+          <button
+            className={`filter-button${filterOpen ? " is-open" : ""}`}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={filterOpen}
+            onClick={() => setFilterOpen((open) => !open)}
+          >
+            {current?.label ?? "Source"}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+
+          {filterOpen && (
+            <>
+              <button
+                className="filter-scrim"
+                type="button"
+                aria-label="Close"
+                onClick={() => setFilterOpen(false)}
+              />
+              <div className="filter-menu" role="menu">
+                {sources.map((source) => (
+                  <button
+                    key={source.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={s.source === source.id}
+                    className={`filter-item${s.source === source.id ? " is-active" : ""}`}
+                    onClick={() => {
+                      engine.setSource(source.id);
+                      setFilterOpen(false);
+                    }}
+                  >
+                    <span className="filter-item-label">{source.label}</span>
+                    {s.source === source.id && <span className="filter-dot" aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* The bar stays above this notice, because picking Local with no folder
+          indexed used to replace the whole view - including the only control
+          that could switch the source back. */}
+      {needsFolder && (
         <div className="notice notice-empty">
           <strong>No folder indexed yet.</strong> Pick one and Mirage reads the
           tags, extracts the covers and keeps the library on this machine.
@@ -112,72 +181,6 @@ export function Search(): JSX.Element {
           >
             {s.local.scanning ? "Scanning…" : "Choose a folder"}
           </button>
-        </div>
-      ) : (
-        <div className="search-bar">
-          <div className="search-field">
-            <IconSearch size={19} />
-            <input
-              ref={inputRef}
-              value={s.query}
-              onChange={(event) => onChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") submit();
-                if (event.key === "Escape") {
-                  engine.setQuery("");
-                  run("");
-                }
-              }}
-              placeholder="Songs, artists, albums…"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            {s.searching && <span className="spinner" />}
-          </div>
-
-          <div className="search-filter">
-            <button
-              className={`filter-button${filterOpen ? " is-open" : ""}`}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={filterOpen}
-              onClick={() => setFilterOpen((open) => !open)}
-            >
-              {current?.label ?? "Source"}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
-                <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-
-            {filterOpen && (
-              <>
-                <button
-                  className="filter-scrim"
-                  type="button"
-                  aria-label="Close"
-                  onClick={() => setFilterOpen(false)}
-                />
-                <div className="filter-menu" role="menu">
-                  {sources.map((source) => (
-                    <button
-                      key={source.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={s.source === source.id}
-                      className={`filter-item${s.source === source.id ? " is-active" : ""}`}
-                      onClick={() => {
-                        engine.setSource(source.id);
-                        setFilterOpen(false);
-                      }}
-                    >
-                      <span className="filter-item-label">{source.label}</span>
-                      {s.source === source.id && <span className="filter-dot" aria-hidden />}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
         </div>
       )}
 
