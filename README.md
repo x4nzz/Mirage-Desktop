@@ -21,9 +21,11 @@ Liquid Glass.
 
 ## What it does
 
-- **Four sources, one queue.** YouTube Music and SoundCloud through `yt-dlp`.
-  Local files through a tag reader with no native dependency. Your Spotify
-  library, played from YouTube.
+- **Four sources, one queue.** YouTube Music through InnerTube in-process, with
+  `yt-dlp` behind it. SoundCloud through its own web API - a search lands in
+  ~300 ms warm against the two seconds a `scsearch` costs - with `yt-dlp` behind
+  that for anything the API refuses. Local files through a tag reader with no
+  native dependency. Your Spotify library, played from YouTube.
 - **A real audio graph, not one `<audio>` tag.** Two decks share a fixed
   pipeline - ten biquad filters, a loudness trim, a soft limiter, a master gain.
   A track change is a fader move, so a crossfade is possible at all.
@@ -35,12 +37,16 @@ Liquid Glass.
   second over the last twelve seconds and written through a one-pole, so a quiet
   bridge does not pump the gain. `Off` / `Gentle` (±6 dB) / `Tight` (±9 dB). No
   ReplayGain tag required, because most of these sources do not ship one.
-- **10-band EQ and an output picker.** Biquad peaking and shelving filters,
-  ±12 dB. Route the app to a specific DAC with `setSinkId`, independent of the
-  Windows default.
+- **10-band EQ with profiles, and an output picker.** Biquad peaking and
+  shelving filters, ±12 dB, with dB gridlines and a value readout that appears
+  only while a band is lifted. Double-click a band to flatten it. Seven presets -
+  Flat, Warm, Bass, Vocal, Air, Loud, Voice - and a custom curve is remembered.
+  Route the app to a specific DAC with `setSinkId`, independent of the Windows
+  default.
 - **Fast artwork.** Deezer is asked first, at a CDN size that is already cached
-  (`thumb` 128, `grid` 400, `full` 1000), and the bytes land on disk. The second
-  look at a cover is a local read, not a network round trip.
+  (`thumb` 128, `grid` 400, `full` 1400 - the now-playing bed is a full-width
+  column), and the bytes land on disk. The second look at a cover is a local
+  read, not a network round trip. The cache prunes itself past 512 MB.
 - **Animated covers.** The art drifts on a 54 second alternate and crossfades on
   every skip. No white flash.
 - **Lyrics from four providers at once.** LRCLIB, NetEase, Kugou and `lyrics.ovh`,
@@ -69,6 +75,12 @@ Liquid Glass.
   whole folders from Explorer onto the window and they are indexed.
 - **Windowed lists.** A four-hundred-track library mounts twenty-three rows, so
   scrolling stays at frame rate instead of stuttering through the whole list.
+- **Settings is an index, not a scroll.** A rail of ten sections on the left and
+  one panel visible at a time, so Playback is one click from anywhere instead of
+  two thousand pixels down. The rail folds to a horizontal strip under 1120 px.
+- **A home that resumes.** The last thing you played is a hairline pill with its
+  name on it, not a floating white circle. Browse is a three-row table of what is
+  connected, and the shelves under it are your recent plays.
 - **Six themes.** Mirage, Noir, Vitrine, Chroma, Ember, Slate. Each one is a bag
   of CSS custom properties, so switching is instant and nothing reloads. The
   accent still comes from the cover.

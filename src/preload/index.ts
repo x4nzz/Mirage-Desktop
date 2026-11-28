@@ -9,6 +9,7 @@ import type {
   ChatRequest,
   EngineInfo,
   EngineHealth,
+  FollowedArtist,
   LocalLibraryState,
   LyricsResult,
   RpcActivity,
@@ -21,6 +22,7 @@ import type {
   StreamReply,
   Track,
   Voice,
+  YtPlaylist,
 } from "../shared/types";
 
 /**
@@ -41,6 +43,13 @@ const api = {
   spotifyPlaylist: (id: string): Promise<Track[]> =>
     ipcRenderer.invoke("spotify:playlist", id),
   spotifyArtists: (): Promise<string[]> => ipcRenderer.invoke("spotify:artists"),
+
+  /** The signed-in YouTube Music account. Empty when nobody is signed in. */
+  ytStatus: (): Promise<{ signedIn: boolean }> => ipcRenderer.invoke("yt:status"),
+  ytLiked: (): Promise<Track[]> => ipcRenderer.invoke("yt:liked"),
+  ytPlaylists: (): Promise<YtPlaylist[]> => ipcRenderer.invoke("yt:playlists"),
+  ytPlaylist: (id: string): Promise<Track[]> => ipcRenderer.invoke("yt:playlist", id),
+  ytArtists: (): Promise<FollowedArtist[]> => ipcRenderer.invoke("yt:artists"),
 
   stream: (track: Track, fresh?: boolean): Promise<StreamReply> =>
     ipcRenderer.invoke("stream", track, fresh),

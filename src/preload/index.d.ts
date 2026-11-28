@@ -8,6 +8,7 @@ import type {
   ChatRequest,
   EngineInfo,
   EngineHealth,
+  FollowedArtist,
   LocalLibraryState,
   LyricsResult,
   RpcActivity,
@@ -20,6 +21,7 @@ import type {
   StreamReply,
   Track,
   Voice,
+  YtPlaylist,
 } from "../shared/types";
 
 /**
@@ -38,6 +40,13 @@ declare global {
 
       spotifyPlaylist(id: string): Promise<Track[]>;
       spotifyArtists(): Promise<string[]>;
+
+      /** The signed-in YouTube Music account. Empty when nobody is signed in. */
+      ytStatus(): Promise<{ signedIn: boolean }>;
+      ytLiked(): Promise<Track[]>;
+      ytPlaylists(): Promise<YtPlaylist[]>;
+      ytPlaylist(id: string): Promise<Track[]>;
+      ytArtists(): Promise<FollowedArtist[]>;
       stream(track: Track, fresh?: boolean): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
       /** the provider's own Up Next list for a seed track, minus `exclude` */

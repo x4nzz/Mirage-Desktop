@@ -2,6 +2,7 @@ import { BrowserWindow, session, type Cookie } from "electron";
 import { app } from "electron";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { forgetCookies } from "./sources/ytlibrary";
 
 /**
  * Accounts.
@@ -243,6 +244,8 @@ export async function connect(provider: Provider): Promise<AccountState[]> {
     await writeMeta(meta);
   }
 
+  // a fresh login is a fresh account as far as the library client is concerned
+  forgetCookies();
   return listAccounts();
 }
 
@@ -270,6 +273,8 @@ export async function disconnect(provider: Provider): Promise<AccountState[]> {
   await writeMeta(meta);
   if (remaining === 0) await rm(jarPath(), { force: true });
 
+  // drop the cached client so the next read is signed out, not the old account
+  forgetCookies();
   return listAccounts();
 }
 

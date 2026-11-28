@@ -691,6 +691,20 @@ p {
   display: block;
 }
 
+/* Liked Music has no cover of its own on YouTube, so it gets the accent wash
+   rather than a grey square - the same treatment an empty cover gets anywhere
+   else in the app. */
+.playlist-art-blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(142deg, rgba(var(--accent-rgb), 0.5), rgba(0, 0, 0, 0.34));
+}
+
+.playlist-row.is-pinned .playlist-name {
+  font-weight: 620;
+}
+
 .playlist-text {
   display: flex;
   flex-direction: column;
@@ -1770,8 +1784,41 @@ p {
 
 .tabs {
   display: flex;
+  align-items: center;
   gap: 4px;
   margin-bottom: 18px;
+}
+
+/* The account switch sits at the far end of the tab row, the way a segmented
+   control sits at the end of a toolbar: same height as a tab, half the weight,
+   and only present on the two tabs that belong to an account. */
+.source-switch {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.source-option {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 540;
+  color: var(--sub-2);
+  transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.source-option:hover {
+  color: var(--text);
+}
+
+.source-option.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
 }
 
 .tab {

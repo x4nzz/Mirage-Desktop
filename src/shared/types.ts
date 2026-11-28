@@ -265,3 +265,19 @@ export interface SpotifyPlaylist {
   trackCount: number;
   artUrl: string;
 }
+
+/** A playlist as it appears in the signed-in YouTube Music library. */
+export interface YtPlaylist {
+  id: string;
+  title: string;
+  /** YouTube formats this itself ("42 songs"), so it stays a string */
+  count: string;
+  art: string;
+}
+
+/** A followed artist, from either account. */
+export interface FollowedArtist {
+  name: string;
+  id: string;
+  art: string;
+}

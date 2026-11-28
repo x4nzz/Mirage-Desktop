@@ -20,6 +20,7 @@ import {
   state as localState,
 } from "./sources/local";
 import { followedArtists, playlists, playlistTracks, savedTracks } from "./sources/spotify";
+import * as ytlibrary from "./sources/ytlibrary";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
@@ -240,6 +241,20 @@ ipcMain.handle("spotify:playlist", async (_event, id: string) =>
 );
 
 ipcMain.handle("spotify:artists", async () => followedArtists().catch(() => []));
+
+/* The signed-in YouTube Music account. Signed out is a normal state: every
+   read returns an empty list and the Library screen says so in words. */
+ipcMain.handle("yt:status", async () => ytlibrary.status().catch(() => ({ signedIn: false })));
+
+ipcMain.handle("yt:liked", async () => ytlibrary.likedSongs().catch(() => []));
+
+ipcMain.handle("yt:playlists", async () => ytlibrary.playlists().catch(() => []));
+
+ipcMain.handle("yt:playlist", async (_event, id: string) =>
+  ytlibrary.playlistTracks(String(id ?? "")).catch(() => [])
+);
+
+ipcMain.handle("yt:artists", async () => ytlibrary.followedArtists().catch(() => []));
 
 ipcMain.handle("artwork", async (_event, track: Track, size: unknown) =>
   resolveArtwork(track, asSize(size))

@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import type { SpotifyPlaylist, Track } from "../../../shared/types";
+import type { FollowedArtist, SpotifyPlaylist, Track, YtPlaylist } from "../../../shared/types";
 import { engine } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
 import { VirtualList } from "../components/VirtualList";
 
 type Tab = "saved" | "history" | "playlists" | "following";
+type Account = "spotify" | "youtube";
+
+/** A pinned row so the account's liked songs sit where YouTube Music puts them. */
+const LIKED_ROW: YtPlaylist = { id: "__liked__", title: "Liked Music", count: "", art: "" };
 
 /**
  * Saved and history are the only lists with no upper bound, so they are the
@@ -13,15 +17,23 @@ type Tab = "saved" | "history" | "playlists" | "following";
  * a header that scrolls away on a long library is a header you have to hunt
  * for on every visit.
  *
- * Playlists and Following are the account's own library. They load when their
- * tab opens rather than at mount, because a signed-out user should never pay
- * for two failed requests every time they visit this page.
+ * Playlists and Following are the account's own library, and there are two
+ * accounts. They load when their tab opens rather than at mount, because a
+ * signed-out user should never pay for two failed requests every time they
+ * visit this page - and the source switch remembers which one you were on, so
+ * a Spotify listener never sees a YouTube empty state.
  */
 export function Library(): JSX.Element {
   const { liked, recent, track, playing } = useMirage();
   const [tab, setTab] = useState<Tab>("saved");
-  const [playlists, setPlaylists] = useState<SpotifyPlaylist[]>([]);
-  const [artists, setArtists] = useState<string[]>([]);
+  const [account, setAccount] = useState<Account>("spotify");
+
+  const [spotifyLists, setSpotifyLists] = useState<SpotifyPlaylist[]>([]);
+  const [spotifyArtists, setSpotifyArtists] = useState<string[]>([]);
+  const [ytLists, setYtLists] = useState<YtPlaylist[]>([]);
+  const [ytArtists, setYtArtists] = useState<FollowedArtist[]>([]);
+  const [ytSignedIn, setYtSignedIn] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
 
@@ -32,12 +44,28 @@ export function Library(): JSX.Element {
 
     const load = async (): Promise<void> => {
       try {
+        if (account === "youtube") {
+          const state = await window.mirage.ytStatus();
+          if (cancelled) return;
+          setYtSignedIn(state.signedIn);
+          if (!state.signedIn) return;
+
+          if (tab === "playlists") {
+            const lists = await window.mirage.ytPlaylists();
+            if (!cancelled) setYtLists(lists);
+          } else {
+            const names = await window.mirage.ytArtists();
+            if (!cancelled) setYtArtists(names);
+          }
+          return;
+        }
+
         if (tab === "playlists") {
           const library = await window.mirage.spotifyLibrary();
-          if (!cancelled) setPlaylists(library.playlists);
+          if (!cancelled) setSpotifyLists(library.playlists);
         } else {
           const names = await window.mirage.spotifyArtists();
-          if (!cancelled) setArtists(names);
+          if (!cancelled) setSpotifyArtists(names);
         }
       } catch {
         // a signed-out account simply has nothing to show
@@ -50,11 +78,11 @@ export function Library(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [tab]);
+  }, [tab, account]);
 
   const rows = tab === "saved" ? liked : recent;
 
-  const openPlaylist = async (playlist: SpotifyPlaylist): Promise<void> => {
+  const openSpotify = async (playlist: SpotifyPlaylist): Promise<void> => {
     setOpening(playlist.id);
     try {
       const tracks: Track[] = await window.mirage.spotifyPlaylist(playlist.id);
@@ -64,12 +92,39 @@ export function Library(): JSX.Element {
     }
   };
 
-  const head =
-    tab === "playlists"
-      ? `${playlists.length} playlists`
-      : tab === "following"
-        ? `${artists.length} artists`
-        : `${liked.length} saved · ${recent.length} played`;
+  const openYt = async (playlist: YtPlaylist): Promise<void> => {
+    setOpening(playlist.id);
+    try {
+      const tracks: Track[] =
+        playlist.id === LIKED_ROW.id
+          ? await window.mirage.ytLiked()
+          : await window.mirage.ytPlaylist(playlist.id);
+      if (tracks.length) await engine.play(tracks[0], tracks);
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  const showsAccount = tab === "playlists" || tab === "following";
+  const listCount = account === "youtube" ? ytLists.length : spotifyLists.length;
+  const followCount = account === "youtube" ? ytArtists.length : spotifyArtists.length;
+
+  const head = !showsAccount
+    ? `${liked.length} saved · ${recent.length} played`
+    : tab === "playlists"
+      ? `${listCount} playlists`
+      : `${followCount} artists`;
+
+  const emptyAccount =
+    account === "youtube"
+      ? ytSignedIn
+        ? tab === "playlists"
+          ? "No playlists on this account yet."
+          : "Nothing followed yet."
+        : "Sign in to YouTube in Settings and your library lands here."
+      : tab === "playlists"
+        ? "No playlists. Connect Spotify in Settings and they land here."
+        : "Nothing followed yet. Connect Spotify in Settings to bring that list in.";
 
   return (
     <div className="view library">
@@ -96,24 +151,70 @@ export function Library(): JSX.Element {
             {label}
           </button>
         ))}
+
+        {showsAccount ? (
+          <div className="source-switch" role="tablist" aria-label="Account">
+            {(
+              [
+                ["spotify", "Spotify"],
+                ["youtube", "YouTube"],
+              ] as [Account, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                className={`source-option${account === id ? " is-active" : ""}`}
+                type="button"
+                role="tab"
+                aria-selected={account === id}
+                onClick={() => setAccount(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {tab === "playlists" ? (
         loading ? (
-          <div className="notice">Reading your Spotify library…</div>
-        ) : playlists.length === 0 ? (
-          <div className="notice">
-            No playlists. Connect Spotify in Settings and they land here.
-          </div>
+          <div className="notice">Reading your library…</div>
+        ) : account === "youtube" ? (
+          !ytSignedIn ? (
+            <div className="notice">{emptyAccount}</div>
+          ) : ytLists.length === 0 ? (
+            <div className="playlist-list">
+              <PlaylistButton
+                playlist={LIKED_ROW}
+                pinned
+                opening={opening}
+                onOpen={openYt}
+              />
+              <div className="notice">{emptyAccount}</div>
+            </div>
+          ) : (
+            <div className="playlist-list">
+              <PlaylistButton playlist={LIKED_ROW} pinned opening={opening} onOpen={openYt} />
+              {ytLists.map((playlist) => (
+                <PlaylistButton
+                  key={playlist.id}
+                  playlist={playlist}
+                  opening={opening}
+                  onOpen={openYt}
+                />
+              ))}
+            </div>
+          )
+        ) : spotifyLists.length === 0 ? (
+          <div className="notice">{emptyAccount}</div>
         ) : (
           <div className="playlist-list">
-            {playlists.map((playlist) => (
+            {spotifyLists.map((playlist) => (
               <button
                 key={playlist.id}
                 type="button"
                 className="playlist-row"
                 disabled={opening === playlist.id}
-                onClick={() => void openPlaylist(playlist)}
+                onClick={() => void openSpotify(playlist)}
               >
                 <span className="playlist-art">
                   {playlist.artUrl ? <img src={playlist.artUrl} alt="" loading="lazy" /> : null}
@@ -133,13 +234,28 @@ export function Library(): JSX.Element {
       ) : tab === "following" ? (
         loading ? (
           <div className="notice">Reading the artists you follow…</div>
-        ) : artists.length === 0 ? (
-          <div className="notice">
-            Nothing followed yet. Connect Spotify in Settings to bring that list in.
-          </div>
+        ) : account === "youtube" ? (
+          ytArtists.length === 0 ? (
+            <div className="notice">{emptyAccount}</div>
+          ) : (
+            <div className="follow-grid">
+              {ytArtists.map((artist) => (
+                <button
+                  key={artist.name}
+                  type="button"
+                  className="follow-chip"
+                  onClick={() => void engine.openArtist(artist.name)}
+                >
+                  {artist.name}
+                </button>
+              ))}
+            </div>
+          )
+        ) : spotifyArtists.length === 0 ? (
+          <div className="notice">{emptyAccount}</div>
         ) : (
           <div className="follow-grid">
-            {artists.map((name) => (
+            {spotifyArtists.map((name) => (
               <button
                 key={name}
                 type="button"
@@ -177,5 +293,38 @@ export function Library(): JSX.Element {
         />
       )}
     </div>
+  );
+}
+
+function PlaylistButton({
+  playlist,
+  pinned,
+  opening,
+  onOpen,
+}: {
+  playlist: YtPlaylist;
+  pinned?: boolean;
+  opening: string | null;
+  onOpen: (playlist: YtPlaylist) => Promise<void>;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      className={`playlist-row${pinned ? " is-pinned" : ""}`}
+      disabled={opening === playlist.id}
+      onClick={() => void onOpen(playlist)}
+    >
+      <span className="playlist-art">
+        {playlist.art ? <img src={playlist.art} alt="" loading="lazy" /> : <span className="playlist-art-blank" />}
+      </span>
+      <span className="playlist-text">
+        <span className="playlist-name">{playlist.title}</span>
+        <span className="playlist-meta">
+          {opening === playlist.id
+            ? "Loading…"
+            : playlist.count || (pinned ? "Liked songs" : "Playlist")}
+        </span>
+      </span>
+    </button>
   );
 }
