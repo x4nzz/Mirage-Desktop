@@ -2586,25 +2586,25 @@ p {
 }
 
 .lyric-line[data-distance="1"] {
-  opacity: 0.62;
+  opacity: 0.46;
   filter: blur(0.25px);
   transform: scale(0.962);
 }
 
 .lyric-line[data-distance="2"] {
-  opacity: 0.4;
+  opacity: 0.3;
   filter: blur(0.6px);
   transform: scale(0.928);
 }
 
 .lyric-line[data-distance="3"] {
-  opacity: 0.26;
+  opacity: 0.2;
   filter: blur(1px);
   transform: scale(0.902);
 }
 
 .lyric-line[data-distance="4"] {
-  opacity: 0.16;
+  opacity: 0.12;
   filter: blur(1.4px);
   transform: scale(0.886);
 }
@@ -2614,9 +2614,10 @@ p {
   filter: blur(0);
 }
 
-/* the karaoke sweep: white up to the sung position, then the same
-   dimmed white the neighbouring lines use, so the fill has somewhere
-   to arrive */
+/* the karaoke sweep: white up to the sung position, then a dimmer white for
+   the rest of the line. The unsung half sits above every neighbour's opacity
+   (0.46), so the current line is always the brightest thing on the sheet and
+   the sweep is a brightening rather than a wash. */
 
 .lyric-line.is-active {
   background-image: linear-gradient(
