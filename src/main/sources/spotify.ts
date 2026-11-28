@@ -290,6 +290,34 @@ export async function playlists(): Promise<SpotifyPlaylist[]> {
     }));
 }
 
+/**
+ * Artists the account follows.
+ *
+ * Spotify paginates this behind a cursor rather than an offset, and the
+ * response nests the list under `artists.items`. Only the names are kept: the
+ * artist page resolves its own portrait and catalogue from Deezer, so carrying
+ * a Spotify id around would buy nothing.
+ */
+export async function followedArtists(): Promise<string[]> {
+  const out: string[] = [];
+  let after = "";
+
+  for (let page = 0; page < 4; page += 1) {
+    const body = await get<{
+      artists: { items: { name: string }[]; next: string | null; cursors?: { after?: string } };
+    }>(`/me/following?type=artist&limit=50${after ? `&after=${after}` : ""}`);
+
+    for (const artist of body.artists?.items || []) {
+      if (artist?.name) out.push(artist.name);
+    }
+    if (!body.artists?.next) break;
+    after = body.artists.cursors?.after || "";
+    if (!after) break;
+  }
+
+  return out;
+}
+
 export async function playlistTracks(id: string): Promise<Track[]> {
   const out: Track[] = [];
   for (let offset = 0; offset < 300; offset += PAGE) {

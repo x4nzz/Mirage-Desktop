@@ -586,6 +586,99 @@ p {
   min-width: 0;
 }
 
+/* --- the account library ------------------------------------ */
+
+.playlist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.playlist-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 10px 0 4px;
+  border-radius: 10px;
+  text-align: left;
+  min-width: 0;
+  transition: background-color 120ms ease;
+}
+
+.playlist-row:hover {
+  background: var(--tracklist-hover, rgba(255, 255, 255, 0.06));
+}
+
+.playlist-row:disabled {
+  opacity: 0.6;
+}
+
+.playlist-art {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.playlist-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.playlist-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.playlist-name {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-meta {
+  font-size: 11.5px;
+  color: var(--sub-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.follow-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: flex-start;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.follow-chip {
+  height: 29px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sub);
+  font-size: 12px;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.follow-chip:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
 @keyframes view-in {
   from {
     opacity: 0;

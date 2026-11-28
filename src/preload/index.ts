@@ -40,6 +40,7 @@ const api = {
 
   spotifyPlaylist: (id: string): Promise<Track[]> =>
     ipcRenderer.invoke("spotify:playlist", id),
+  spotifyArtists: (): Promise<string[]> => ipcRenderer.invoke("spotify:artists"),
 
   stream: (track: Track, fresh?: boolean): Promise<StreamReply> =>
     ipcRenderer.invoke("stream", track, fresh),

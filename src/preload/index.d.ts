@@ -37,6 +37,7 @@ declare global {
       spotifyLibrary(): Promise<{ tracks: Track[]; playlists: SpotifyPlaylist[] }>;
 
       spotifyPlaylist(id: string): Promise<Track[]>;
+      spotifyArtists(): Promise<string[]>;
       stream(track: Track, fresh?: boolean): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
       /** the provider's own Up Next list for a seed track, minus `exclude` */

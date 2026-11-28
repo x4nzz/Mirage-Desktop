@@ -19,7 +19,7 @@ import {
   scanFolder,
   state as localState,
 } from "./sources/local";
-import { playlists, playlistTracks, savedTracks } from "./sources/spotify";
+import { followedArtists, playlists, playlistTracks, savedTracks } from "./sources/spotify";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
@@ -236,6 +236,8 @@ ipcMain.handle("spotify:library", async () => {
 ipcMain.handle("spotify:playlist", async (_event, id: string) =>
   playlistTracks(id).catch(() => [])
 );
+
+ipcMain.handle("spotify:artists", async () => followedArtists().catch(() => []));
 
 ipcMain.handle("artwork", async (_event, track: Track, size: unknown) =>
   resolveArtwork(track, asSize(size))
