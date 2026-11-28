@@ -650,24 +650,38 @@ export function Settings(): JSX.Element {
             })}
           </div>
 
-          <div className="eq-bank">
-            {EQ_LABELS.map((label, index) => (
-              <label className="eq-band" key={label}>
-                <input
-                  className="eq-slider"
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={1}
-                  value={config.eq[index] ?? 0}
-                  onChange={(event) =>
-                    engine.setEqBand(index, Number(event.target.value))
-                  }
-                  aria-label={`${label} Hz`}
-                />
-                <span className="eq-label">{label}</span>
-              </label>
-            ))}
+          <div className="eq-stage">
+            <div className="eq-bank">
+              {EQ_LABELS.map((label, index) => {
+                const gain = config.eq[index] ?? 0;
+                return (
+                  <label
+                    className={`eq-band${gain === 0 ? "" : " is-lifted"}`}
+                    key={label}
+                    title={`${label} Hz · ${gain > 0 ? "+" : ""}${gain} dB · double-click to reset`}
+                    onDoubleClick={() => engine.setEqBand(index, 0)}
+                  >
+                    <span className="eq-value" aria-hidden>
+                      {gain > 0 ? `+${gain}` : gain}
+                    </span>
+                    <input
+                      className="eq-slider"
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={1}
+                      value={gain}
+                      onChange={(event) =>
+                        engine.setEqBand(index, Number(event.target.value))
+                      }
+                      aria-label={`${label} Hz`}
+                      aria-valuetext={`${gain > 0 ? "+" : ""}${gain} dB`}
+                    />
+                    <span className="eq-label">{label}</span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
           <div className="eq-foot">
             <span className="field-hint">
