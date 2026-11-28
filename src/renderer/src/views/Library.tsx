@@ -6,10 +6,16 @@ import { TrackRow } from "../components/Track";
 import { VirtualList } from "../components/VirtualList";
 
 type Tab = "saved" | "history" | "playlists" | "following";
-type Account = "spotify" | "youtube";
+type Account = "spotify" | "youtube" | "soundcloud";
 
 /** A pinned row so the account's liked songs sit where YouTube Music puts them. */
 const LIKED_ROW: YtPlaylist = { id: "__liked__", title: "Liked Music", count: "", art: "" };
+
+const ACCOUNTS: [Account, string][] = [
+  ["spotify", "Spotify"],
+  ["youtube", "YouTube"],
+  ["soundcloud", "SoundCloud"],
+];
 
 /**
  * Saved and history are the only lists with no upper bound, so they are the
@@ -17,9 +23,9 @@ const LIKED_ROW: YtPlaylist = { id: "__liked__", title: "Liked Music", count: ""
  * a header that scrolls away on a long library is a header you have to hunt
  * for on every visit.
  *
- * Playlists and Following are the account's own library, and there are two
- * accounts. They load when their tab opens rather than at mount, because a
- * signed-out user should never pay for two failed requests every time they
+ * Playlists and Following are the account's own library, and there are three
+ * accounts now. They load when their tab opens rather than at mount, because a
+ * signed-out user should never pay for three failed requests every time they
  * visit this page - and the source switch remembers which one you were on, so
  * a Spotify listener never sees a YouTube empty state.
  */
@@ -33,6 +39,9 @@ export function Library(): JSX.Element {
   const [ytLists, setYtLists] = useState<YtPlaylist[]>([]);
   const [ytArtists, setYtArtists] = useState<FollowedArtist[]>([]);
   const [ytSignedIn, setYtSignedIn] = useState(false);
+  const [scLists, setScLists] = useState<YtPlaylist[]>([]);
+  const [scArtists, setScArtists] = useState<FollowedArtist[]>([]);
+  const [scSignedIn, setScSignedIn] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
@@ -56,6 +65,22 @@ export function Library(): JSX.Element {
           } else {
             const names = await window.mirage.ytArtists();
             if (!cancelled) setYtArtists(names);
+          }
+          return;
+        }
+
+        if (account === "soundcloud") {
+          const state = await window.mirage.scStatus();
+          if (cancelled) return;
+          setScSignedIn(state.signedIn);
+          if (!state.signedIn) return;
+
+          if (tab === "playlists") {
+            const lists = await window.mirage.scPlaylists();
+            if (!cancelled) setScLists(lists);
+          } else {
+            const names = await window.mirage.scArtists();
+            if (!cancelled) setScArtists(names);
           }
           return;
         }
@@ -105,9 +130,32 @@ export function Library(): JSX.Element {
     }
   };
 
+  const openSc = async (playlist: YtPlaylist): Promise<void> => {
+    setOpening(playlist.id);
+    try {
+      const tracks: Track[] =
+        playlist.id === LIKED_ROW.id
+          ? await window.mirage.scLiked()
+          : await window.mirage.scPlaylist(playlist.id);
+      if (tracks.length) await engine.play(tracks[0], tracks);
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  /* Which account is on screen, in one place, so the markup below stays flat
+     instead of nesting a ternary per source. */
+  const signedIn =
+    account === "youtube" ? ytSignedIn : account === "soundcloud" ? scSignedIn : true;
+  const lists = account === "youtube" ? ytLists : account === "soundcloud" ? scLists : [];
+  const artists =
+    account === "youtube" ? ytArtists : account === "soundcloud" ? scArtists : [];
+  const openList = account === "soundcloud" ? openSc : openYt;
+  const pinnedList = account === "spotify" ? null : LIKED_ROW;
+
   const showsAccount = tab === "playlists" || tab === "following";
-  const listCount = account === "youtube" ? ytLists.length : spotifyLists.length;
-  const followCount = account === "youtube" ? ytArtists.length : spotifyArtists.length;
+  const listCount = account === "spotify" ? spotifyLists.length : lists.length;
+  const followCount = account === "spotify" ? spotifyArtists.length : artists.length;
 
   const head = !showsAccount
     ? `${liked.length} saved · ${recent.length} played`
@@ -115,16 +163,29 @@ export function Library(): JSX.Element {
       ? `${listCount} playlists`
       : `${followCount} artists`;
 
+  const accountName = account === "youtube" ? "YouTube" : "SoundCloud";
   const emptyAccount =
-    account === "youtube"
-      ? ytSignedIn
+    account === "spotify"
+      ? tab === "playlists"
+        ? "Connect Spotify in Settings and your playlists land here."
+        : "Connect Spotify in Settings and the artists you follow land here."
+      : signedIn
         ? tab === "playlists"
           ? "No playlists on this account yet."
           : "Nothing followed yet."
-        : "Sign in to YouTube in Settings and your library lands here."
-      : tab === "playlists"
-        ? "No playlists. Connect Spotify in Settings and they land here."
-        : "Nothing followed yet. Connect Spotify in Settings to bring that list in.";
+        : `Sign in to ${accountName} in Settings and your library lands here.`;
+
+  const playlistRows: YtPlaylist[] =
+    account === "spotify"
+      ? spotifyLists.map((playlist) => ({
+          id: playlist.id,
+          title: playlist.name,
+          count: `${playlist.trackCount} ${playlist.trackCount === 1 ? "track" : "tracks"}`,
+          art: playlist.artUrl,
+        }))
+      : pinnedList
+        ? [pinnedList, ...lists]
+        : lists;
 
   return (
     <div className="view library">
@@ -154,12 +215,7 @@ export function Library(): JSX.Element {
 
         {showsAccount ? (
           <div className="source-switch" role="tablist" aria-label="Account">
-            {(
-              [
-                ["spotify", "Spotify"],
-                ["youtube", "YouTube"],
-              ] as [Account, string][]
-            ).map(([id, label]) => (
+            {ACCOUNTS.map(([id, label]) => (
               <button
                 key={id}
                 className={`source-option${account === id ? " is-active" : ""}`}
@@ -178,93 +234,57 @@ export function Library(): JSX.Element {
       {tab === "playlists" ? (
         loading ? (
           <div className="notice">Reading your library…</div>
-        ) : account === "youtube" ? (
-          !ytSignedIn ? (
-            <div className="notice">{emptyAccount}</div>
-          ) : ytLists.length === 0 ? (
-            <div className="playlist-list">
-              <PlaylistButton
-                playlist={LIKED_ROW}
-                pinned
-                opening={opening}
-                onOpen={openYt}
-              />
-              <div className="notice">{emptyAccount}</div>
-            </div>
-          ) : (
-            <div className="playlist-list">
-              <PlaylistButton playlist={LIKED_ROW} pinned opening={opening} onOpen={openYt} />
-              {ytLists.map((playlist) => (
-                <PlaylistButton
-                  key={playlist.id}
-                  playlist={playlist}
-                  opening={opening}
-                  onOpen={openYt}
-                />
-              ))}
-            </div>
-          )
-        ) : spotifyLists.length === 0 ? (
+        ) : account !== "spotify" && !signedIn ? (
+          <div className="notice">{emptyAccount}</div>
+        ) : playlistRows.length === 0 ? (
           <div className="notice">{emptyAccount}</div>
         ) : (
           <div className="playlist-list">
-            {spotifyLists.map((playlist) => (
-              <button
+            {playlistRows.map((playlist) => (
+              <PlaylistButton
                 key={playlist.id}
-                type="button"
-                className="playlist-row"
-                disabled={opening === playlist.id}
-                onClick={() => void openSpotify(playlist)}
-              >
-                <span className="playlist-art">
-                  {playlist.artUrl ? <img src={playlist.artUrl} alt="" loading="lazy" /> : null}
-                </span>
-                <span className="playlist-text">
-                  <span className="playlist-name">{playlist.name}</span>
-                  <span className="playlist-meta">
-                    {opening === playlist.id
-                      ? "Loading…"
-                      : `${playlist.trackCount} ${playlist.trackCount === 1 ? "track" : "tracks"}`}
-                  </span>
-                </span>
-              </button>
+                playlist={playlist}
+                pinned={playlist.id === LIKED_ROW.id}
+                opening={opening}
+                onOpen={
+                  account === "spotify"
+                    ? () => openSpotify(spotifyLists.find((p) => p.id === playlist.id)!)
+                    : openList
+                }
+              />
             ))}
           </div>
         )
       ) : tab === "following" ? (
         loading ? (
           <div className="notice">Reading the artists you follow…</div>
-        ) : account === "youtube" ? (
-          ytArtists.length === 0 ? (
-            <div className="notice">{emptyAccount}</div>
-          ) : (
-            <div className="follow-grid">
-              {ytArtists.map((artist) => (
-                <button
-                  key={artist.name}
-                  type="button"
-                  className="follow-chip"
-                  onClick={() => void engine.openArtist(artist.name)}
-                >
-                  {artist.name}
-                </button>
-              ))}
-            </div>
-          )
-        ) : spotifyArtists.length === 0 ? (
+        ) : account !== "spotify" && !signedIn ? (
+          <div className="notice">{emptyAccount}</div>
+        ) : followCount === 0 ? (
           <div className="notice">{emptyAccount}</div>
         ) : (
           <div className="follow-grid">
-            {spotifyArtists.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="follow-chip"
-                onClick={() => void engine.openArtist(name)}
-              >
-                {name}
-              </button>
-            ))}
+            {account === "spotify"
+              ? spotifyArtists.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="follow-chip"
+                    onClick={() => void engine.openArtist(name)}
+                  >
+                    {name}
+                  </button>
+                ))
+              : artists.map((artist) => (
+                  <button
+                    key={artist.id || artist.name}
+                    type="button"
+                    className="follow-chip"
+                    onClick={() => void engine.openArtist(artist.name)}
+                  >
+                    {artist.name}
+                  </button>
+                ))}
           </div>
         )
       ) : rows.length === 0 ? (

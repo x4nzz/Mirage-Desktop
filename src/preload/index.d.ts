@@ -46,6 +46,14 @@ declare global {
       ytPlaylists(): Promise<YtPlaylist[]>;
       ytPlaylist(id: string): Promise<Track[]>;
       ytArtists(): Promise<FollowedArtist[]>;
+
+      /** The signed-in SoundCloud account, read from the same cookie jar. */
+      scStatus(): Promise<{ signedIn: boolean }>;
+      scLiked(): Promise<Track[]>;
+      scPlaylists(): Promise<YtPlaylist[]>;
+      scPlaylist(id: string): Promise<Track[]>;
+      scArtists(): Promise<FollowedArtist[]>;
+
       stream(track: Track, fresh?: boolean): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
       /** the provider's own Up Next list for a seed track, minus `exclude` */

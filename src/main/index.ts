@@ -20,6 +20,7 @@ import {
 } from "./sources/local";
 import { followedArtists, playlists, playlistTracks, savedTracks } from "./sources/spotify";
 import * as ytlibrary from "./sources/ytlibrary";
+import * as sclibrary from "./sources/sclibrary";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { proxied, serveStream } from "./stream-proxy";import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
@@ -264,6 +265,20 @@ ipcMain.handle("yt:playlist", async (_event, id: string) =>
 );
 
 ipcMain.handle("yt:artists", async () => ytlibrary.followedArtists().catch(() => []));
+
+/* The signed-in SoundCloud account, read the same way: the cookie jar is the
+   credential. Signed out returns empty lists rather than an error. */
+ipcMain.handle("sc:status", async () => sclibrary.status().catch(() => ({ signedIn: false })));
+
+ipcMain.handle("sc:liked", async () => sclibrary.likedSongs().catch(() => []));
+
+ipcMain.handle("sc:playlists", async () => sclibrary.playlists().catch(() => []));
+
+ipcMain.handle("sc:playlist", async (_event, id: string) =>
+  sclibrary.playlistTracks(String(id ?? "")).catch(() => [])
+);
+
+ipcMain.handle("sc:artists", async () => sclibrary.followedArtists().catch(() => []));
 
 ipcMain.handle("artwork", async (_event, track: Track, size: unknown) =>
   resolveArtwork(track, asSize(size))

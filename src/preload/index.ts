@@ -50,6 +50,12 @@ const api = {
   ytPlaylist: (id: string): Promise<Track[]> => ipcRenderer.invoke("yt:playlist", id),
   ytArtists: (): Promise<FollowedArtist[]> => ipcRenderer.invoke("yt:artists"),
 
+  scStatus: (): Promise<{ signedIn: boolean }> => ipcRenderer.invoke("sc:status"),
+  scLiked: (): Promise<Track[]> => ipcRenderer.invoke("sc:liked"),
+  scPlaylists: (): Promise<YtPlaylist[]> => ipcRenderer.invoke("sc:playlists"),
+  scPlaylist: (id: string): Promise<Track[]> => ipcRenderer.invoke("sc:playlist", id),
+  scArtists: (): Promise<FollowedArtist[]> => ipcRenderer.invoke("sc:artists"),
+
   stream: (track: Track, fresh?: boolean): Promise<StreamReply> =>
     ipcRenderer.invoke("stream", track, fresh),
 
