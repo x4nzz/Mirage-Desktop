@@ -1752,7 +1752,7 @@ p {
 }
 
 .lyrics-lead {
-  height: 30vh;
+  height: 6vh;
   flex: 0 0 auto;
 }
 
@@ -1780,7 +1780,7 @@ p {
 .lyric-line[data-distance="0"] {
   opacity: 1;
   filter: blur(0);
-  transform: scale(1);
+  transform: scale(1.045);
 }
 
 .lyric-line[data-distance="1"] {
@@ -3919,9 +3919,51 @@ body {
   height: 100%;
   max-height: 100%;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(10px, 1.4vh, 18px);
+  align-content: start;
+}
+
+/* The title lives on the lyric side, at lyric scale.
+   Under the artwork it was a caption - which is the single thing that made
+   this screen read like a template rather than a player. */
+.np-info {
+  padding-top: clamp(6px, 2vh, 22px);
+  min-width: 0;
+}
+
+.np-info .np-title {
+  font-size: clamp(34px, 3.9vw, 56px);
+  font-weight: 700;
+  letter-spacing: -0.036em;
+  line-height: 1.06;
+  color: #ffffff;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-info .np-artist {
+  margin: 9px 0 0;
+  font-size: clamp(15px, 1.15vw, 18px);
+  font-weight: 560;
+  letter-spacing: -0.012em;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-album {
+  margin: 3px 0 0;
+  font-size: clamp(13px, 0.95vw, 15px);
+  letter-spacing: -0.006em;
+  color: rgba(255, 255, 255, 0.34);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .np-right .lyrics {

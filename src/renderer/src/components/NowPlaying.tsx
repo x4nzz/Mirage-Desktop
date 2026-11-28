@@ -95,14 +95,6 @@ export function NowPlaying(): JSX.Element | null {
             )}
           </div>
 
-          <div className="np-titles">
-            <h1 className="np-title">{s.track.title}</h1>
-            <p className="np-artist">
-              {artistLine(s.track.artists)}
-              {s.track.album ? ` — ${s.track.album}` : ""}
-            </p>
-          </div>
-
           <div className="np-scrub-row">
             <span className="np-time">{formatTime(s.position)}</span>
             <input
@@ -180,6 +172,12 @@ export function NowPlaying(): JSX.Element | null {
         </section>
 
         <section className="np-right">
+          <div className="np-info">
+            <h1 className="np-title">{s.track.title}</h1>
+            <p className="np-artist">{artistLine(s.track.artists)}</p>
+            {s.track.album ? <p className="np-album">{s.track.album}</p> : null}
+          </div>
+
           <Lyrics
             lyrics={s.lyrics}
             loading={s.lyricsLoading}
