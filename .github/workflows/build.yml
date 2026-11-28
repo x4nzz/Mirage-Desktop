@@ -99,9 +99,9 @@ jobs:
           body: |
             ### Mirage ${{ github.ref_name }}
 
-            **Windows** — `Mirage-<version>-x64.exe` is the portable build. Download
-            it and run it, nothing to install. `Mirage Setup <version>.exe` is the
-            full installer if you want a start menu entry and an uninstaller.
+            **Windows** — `Mirage-<version>-portable.exe` runs as-is, nothing to
+            install. `Mirage-Setup-<version>.exe` is the installer if you want a
+            start menu entry and an uninstaller.
 
             **Linux** — the `.AppImage` is portable (`chmod +x` and run it), the
             `.deb` installs system-wide.

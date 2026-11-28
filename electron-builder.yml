@@ -21,7 +21,10 @@ win:
       arch: [x64]
   artifactName: ${productName}-${version}-${arch}.${ext}
 
+# Both Windows targets default to the same artifact name, so one silently
+# overwrote the other on upload. The installer gets its own name now.
 nsis:
+  artifactName: ${productName}-Setup-${version}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -29,6 +32,9 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Mirage
   deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}
 
 mac:
   target:
