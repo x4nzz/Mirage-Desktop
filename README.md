@@ -36,18 +36,20 @@ Liquid Glass.
   A track change is a fader move, so a crossfade is possible at all.
 - **Gapless, and crossfaded if you want it.** The next stream is resolved and
   buffered fifteen seconds before the current one ends. The fade is equal-power,
-  `0`-`12` s, on track ends and on skips alike.
+  `0`-`12` s, on track ends and on skips alike. A skip against a warmed stream
+  lands in about a quarter of a second, measured from the click.
 - **Loudness matching, on a rolling window.** SoundCloud uploads and local
   FLACs differ by 12 dB. The level is re-read from the live signal four times a
   second over the last twelve seconds and written through a one-pole, so a quiet
   bridge does not pump the gain. `Off` / `Gentle` (±6 dB) / `Tight` (±9 dB). No
   ReplayGain tag required, because most of these sources do not ship one.
 - **10-band EQ with profiles, and an output picker.** Biquad peaking and
-  shelving filters, ±12 dB, with dB gridlines and a value readout that appears
-  only while a band is lifted. Double-click a band to flatten it. Seven presets -
-  Flat, Warm, Bass, Vocal, Air, Loud, Voice - and a custom curve is remembered.
-  Route the app to a specific DAC with `setSinkId`, independent of the Windows
-  default.
+  shelving filters, ±12 dB, with dB gridlines and a fader that fills from the
+  0 dB line to the thumb, so a cut and a boost are different shapes at a glance.
+  The value readout appears only while a band is lifted. Double-click a band to
+  flatten it. Seven presets - Flat, Warm, Bass, Vocal, Air, Loud, Voice - and a
+  custom curve is remembered. Route the app to a specific DAC with `setSinkId`,
+  independent of the Windows default.
 - **Fast artwork.** Deezer is asked first, at a CDN size that is already cached
   (`thumb` 128, `grid` 400, `full` 1400 - the now-playing bed is a full-width
   column). The URL the resolver hands back is the CDN's own, so Chromium's
@@ -63,7 +65,9 @@ Liquid Glass.
   each open their own login page in a window; the cookies stay in the app and
   are written out as the Netscape jar `yt-dlp` reads. Signing in is optional,
   and a signed-in YouTube session is also what stops the resolver being treated
-  as a bot on a strict network.
+  as a bot on a strict network. All three accounts are read back into Library -
+  saved songs, playlists and followed artists - with SoundCloud read from
+  `api-v2` using the `oauth_token` the login window leaves behind.
 - **Spotify is a library, not a stream.** Spotify will not hand a desktop app an
   audio URL, so the saved tracks, playlists and followed artists are read from
   the signed-in session and played from the matching YouTube recording. The
@@ -75,7 +79,9 @@ Liquid Glass.
   and the top songs under it. Portraits come from Deezer, matched by name.
 - **One search bar.** YouTube Music by default, with a filter for SoundCloud and
   local files. The top result is the artist when the query looks like one, and
-  the songs follow underneath.
+  the songs follow underneath. A repeated query is answered from memory for ten
+  minutes, and two identical requests in flight share one round trip instead of
+  racing - so going back to the same artist is instant.
 - **A queue you own.** Drag a row to reorder, `Delete` to drop it, right-click
   for play next, add to queue, copy link, show in folder. Drag audio files or
   whole folders from Explorer onto the window and they are indexed.
