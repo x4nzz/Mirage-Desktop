@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ArtCacheStats, RpcConfig } from "../../../shared/types";
+import type { AccountState, ArtCacheStats, RpcConfig } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { dj } from "../lib/dj";
@@ -33,11 +33,14 @@ export function Settings(): JSX.Element {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [health, setHealth] = useState<{ version: string; ageDays: number } | null>(null);
   const [repairing, setRepairing] = useState(false);
+  const [accounts, setAccounts] = useState<AccountState[]>([]);
+  const [connecting, setConnecting] = useState<string | null>(null);
   const provider = dj.provider();
 
   useEffect(() => {
     void window.mirage.artStats().then(setCache).catch(() => setCache(null));
     void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
+    void window.mirage.accounts.list().then(setAccounts).catch(() => setAccounts([]));
   }, []);
 
   const repairEngine = async (): Promise<void> => {
@@ -119,6 +122,54 @@ export function Settings(): JSX.Element {
             );
           })}
         </div>
+      </section>
+
+      <section className="panel">
+        <h2 className="panel-title">Accounts</h2>
+        <p className="field-hint block panel-note">
+          Signing in is optional and it is the same thing a browser does: the
+          provider's own login page, and the cookies it leaves behind. A
+          signed-in session is also what stops YouTube treating a stream
+          request as a bot.
+        </p>
+
+        {accounts.map((account) => {
+          const busy = connecting === account.provider;
+          return (
+            <div className="row-field" key={account.provider}>
+              <div>
+                <span className="field-label">{account.label}</span>
+                <span className="field-hint block">
+                  {busy
+                    ? "Waiting for the login window…"
+                    : account.connected
+                      ? `Signed in${account.since ? ` since ${new Date(account.since).toLocaleDateString()}` : ""}.`
+                      : "Not connected. Plays signed out."}
+                </span>
+              </div>
+              <div className="row-actions">
+                <button
+                  className={`pill${account.connected ? "" : " pill-solid"}`}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void (account.connected
+                      ? window.mirage.accounts
+                          .disconnect(account.provider)
+                          .then(setAccounts)
+                      : (setConnecting(account.provider),
+                        window.mirage.accounts
+                          .connect(account.provider)
+                          .then(setAccounts)
+                          .finally(() => setConnecting(null))))
+                  }
+                >
+                  {busy ? "Waiting" : account.connected ? "Sign out" : "Connect"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </section>
 
       <section className="panel">

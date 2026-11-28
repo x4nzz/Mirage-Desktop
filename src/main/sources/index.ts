@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { SourceId, SourceInfo, StreamResult, Track } from "../../shared/types";
 import * as local from "./local";
 import { resolveStream as resolveSoundCloud, search as searchSoundCloud } from "./soundcloud";
+import { hasSpotifySession, resolveStream as resolveSpotify, search as searchSpotify } from "./spotify";
 import { resolveStream as resolveYouTube, search as searchYouTube } from "./ytmusic";
 
 /**
@@ -45,6 +46,13 @@ const ADAPTERS: SourceAdapter[] = [
     search: local.search,
     resolve: local.resolveStream,
   },
+  {
+    id: "spotify",
+    label: "Spotify library",
+    note: "Saved tracks, played from YouTube. Spotify does not stream to desktop apps.",
+    search: searchSpotify,
+    resolve: resolveSpotify,
+  },
 ];
 
 export function adapterFor(source: SourceId): SourceAdapter {
@@ -53,6 +61,7 @@ export function adapterFor(source: SourceId): SourceAdapter {
 
 export async function sourceInfo(): Promise<SourceInfo[]> {
   const state = await local.state();
+  const spotify = await hasSpotifySession();
   return ADAPTERS.map((adapter) => {
     if (adapter.id === "local") {
       return {
@@ -60,6 +69,16 @@ export async function sourceInfo(): Promise<SourceInfo[]> {
         label: adapter.label,
         ready: state.tracks > 0,
         note: state.folder ? `${state.tracks} tracks indexed` : "No folder chosen yet.",
+      };
+    }
+    if (adapter.id === "spotify") {
+      return {
+        id: adapter.id,
+        label: adapter.label,
+        ready: spotify,
+        note: spotify
+          ? "Saved tracks, played from YouTube."
+          : "Sign in from Accounts to import what you saved.",
       };
     }
     return { id: adapter.id, label: adapter.label, ready: true, note: adapter.note };

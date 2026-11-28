@@ -173,3 +173,28 @@ export interface RpcActivity {
   smallText?: string;
   buttons?: { label: string; url: string }[];
 }
+
+/* ----------------------------------------------------------
+   Accounts
+   ---------------------------------------------------------- */
+
+export type AccountProvider = "youtube" | "soundcloud" | "spotify";
+
+export interface AccountState {
+  provider: AccountProvider;
+  label: string;
+  /** a signed-in session exists for this provider */
+  connected: boolean;
+  /** display name if the provider exposed one, otherwise a placeholder */
+  name: string;
+  /** epoch ms of the last successful sign-in, 0 if never */
+  since: number;
+}
+
+/** A playlist as it appears in the Spotify library list. */
+export interface SpotifyPlaylist {
+  id: string;
+  name: string;
+  trackCount: number;
+  artUrl: string;
+}

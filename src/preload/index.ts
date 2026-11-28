@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
+  AccountProvider,
+  AccountState,
   ArtCacheStats,
   ArtSize,
   ChatReply,
@@ -10,6 +12,7 @@ import type {
   RpcActivity,
   RpcStatus,
   SourceInfo,
+  SpotifyPlaylist,
   SpeakRequest,
   StreamReply,
   Track,
@@ -26,6 +29,13 @@ const api = {
     ipcRenderer.invoke("search", String(query ?? ""), Number(limit) || 24, source),
 
   sources: (): Promise<SourceInfo[]> => ipcRenderer.invoke("sources"),
+
+  /** The signed-in Spotify library. Empty when nobody is signed in. */
+  spotifyLibrary: (): Promise<{ tracks: Track[]; playlists: SpotifyPlaylist[] }> =>
+    ipcRenderer.invoke("spotify:library"),
+
+  spotifyPlaylist: (id: string): Promise<Track[]> =>
+    ipcRenderer.invoke("spotify:playlist", id),
 
   stream: (track: Track): Promise<StreamReply> => ipcRenderer.invoke("stream", track),
 
@@ -66,6 +76,14 @@ const api = {
       ipcRenderer.invoke("engine:health"),
     repair: (): Promise<{ ok: boolean; version: string; detail: string }> =>
       ipcRenderer.invoke("engine:repair"),
+  },
+
+  accounts: {
+    list: (): Promise<AccountState[]> => ipcRenderer.invoke("accounts:list"),
+    connect: (provider: AccountProvider): Promise<AccountState[]> =>
+      ipcRenderer.invoke("accounts:connect", provider),
+    disconnect: (provider: AccountProvider): Promise<AccountState[]> =>
+      ipcRenderer.invoke("accounts:disconnect", provider),
   },
 
   pickLocalFolder: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:pick"),

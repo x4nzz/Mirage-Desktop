@@ -5,12 +5,14 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { RpcActivity, SourceId, StreamReply, Track } from "../shared/types";
+import { connect, disconnect, listAccounts, refreshJar, type Provider } from "./accounts";
 import { artCacheSize, clearArtCache, serveArt } from "./artcache";
 import { chat, listModels, speak, voices, type ChatRequest, type ModelsRequest, type SpeakRequest } from "./ai";
 import { resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
 import { rpc } from "./rpc";
 import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
+import { playlists, playlistTracks, savedTracks } from "./sources/spotify";
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
@@ -210,6 +212,18 @@ ipcMain.handle("lyrics", async (_event, title: unknown, artist: unknown, duratio
 
 ipcMain.handle("sources", () => sourceInfo());
 
+ipcMain.handle("spotify:library", async () => {
+  const [tracks, lists] = await Promise.all([
+    savedTracks().catch(() => []),
+    playlists().catch(() => []),
+  ]);
+  return { tracks, playlists: lists };
+});
+
+ipcMain.handle("spotify:playlist", async (_event, id: string) =>
+  playlistTracks(id).catch(() => [])
+);
+
 ipcMain.handle("artwork", async (_event, track: Track, size: unknown) =>
   resolveArtwork(track, asSize(size))
 );
@@ -248,6 +262,14 @@ ipcMain.handle("rpc:status", async () => rpc.status());
 
 ipcMain.handle("engine:health", async () => engineHealth());
 ipcMain.handle("engine:repair", async () => forceUpdate());
+
+ipcMain.handle("accounts:list", async () => listAccounts());
+
+ipcMain.handle("accounts:connect", async (_event, provider: Provider) => connect(provider));
+
+ipcMain.handle("accounts:disconnect", async (_event, provider: Provider) =>
+  disconnect(provider)
+);
 
 ipcMain.handle("local:pick", async () => {
   const target = mainWindow;
@@ -290,6 +312,10 @@ void app.whenReady().then(() => {
 
   // warm the engine in the background so the first search is not a
   // 30MB download in front of the user
+  // the cookie jar has to be current before the first resolve, because a
+  // signed-in session is what keeps YouTube from answering with a bot check
+  refreshJar().catch(() => undefined);
+
   ensureBinary()
     .then(() => maybeUpdate())
     .catch((err: Error) =>

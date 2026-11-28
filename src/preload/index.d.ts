@@ -1,4 +1,6 @@
 import type {
+  AccountProvider,
+  AccountState,
   ArtCacheStats,
   ArtSize,
   ChatReply,
@@ -9,6 +11,7 @@ import type {
   RpcActivity,
   RpcStatus,
   SourceInfo,
+  SpotifyPlaylist,
   SpeakRequest,
   StreamReply,
   Track,
@@ -25,6 +28,11 @@ declare global {
     mirage: {
       search(query: string, limit?: number, source?: string): Promise<Track[]>;
       sources(): Promise<SourceInfo[]>;
+
+      /** The signed-in Spotify library. Empty when nobody is signed in. */
+      spotifyLibrary(): Promise<{ tracks: Track[]; playlists: SpotifyPlaylist[] }>;
+
+      spotifyPlaylist(id: string): Promise<Track[]>;
       stream(track: Track): Promise<StreamReply>;
       prefetch(track: Track): Promise<boolean>;
       lyrics(title: string, artist: string, durationMs: number): Promise<LyricsResult>;
@@ -47,6 +55,11 @@ declare global {
       engine: {
         health(): Promise<{ version: string; ageDays: number; path: string }>;
         repair(): Promise<{ ok: boolean; version: string; detail: string }>;
+      };
+      accounts: {
+        list(): Promise<AccountState[]>;
+        connect(provider: AccountProvider): Promise<AccountState[]>;
+        disconnect(provider: AccountProvider): Promise<AccountState[]>;
       };
       pickLocalFolder(): Promise<LocalLibraryState>;
       localState(): Promise<LocalLibraryState>;
