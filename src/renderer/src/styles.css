@@ -200,27 +200,21 @@ p {
   transition: background-color 700ms var(--ease-out);
 }
 
-/* cold boot has no cover, and a near-black bed reads as a flat grey app.
-   Three accent blooms stand in for it until something is playing. */
+/* Cold boot has no cover, and a near-black bed reads as a flat grey app - but
+   the answer is not three accent blooms in the corners. That was the loudest
+   remaining "generated" tell in the app: colour with no source, glowing out of
+   the edges of the window. The bed is a still, neutral wash that follows the
+   theme's own ground, and the accent only appears once there is a cover to
+   take it from. */
 .app.no-art .art-bed {
-  background-image:
-    radial-gradient(
-      58% 48% at 16% 10%,
-      rgba(var(--accent-rgb), 0.62),
-      transparent 70%
-    ),
-    radial-gradient(
-      46% 42% at 84% 6%,
-      rgba(var(--accent2-rgb), 0.4),
-      transparent 70%
-    ),
-    radial-gradient(
-      72% 62% at 62% 96%,
-      rgba(var(--accent-rgb), 0.26),
-      transparent 74%
-    );
-  filter: blur(72px) saturate(150%);
-  opacity: 0.95;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    transparent 42%,
+    transparent 100%
+  );
+  filter: none;
+  opacity: 1;
 }
 
 .art-veil {
@@ -241,6 +235,18 @@ p {
     ),
     linear-gradient(180deg, rgba(8, 8, 10, 0.52), rgba(8, 8, 10, 0.74) 58%, rgba(8, 8, 10, 0.9));
   transition: background 700ms var(--ease-out);
+}
+
+/* On a cold boot there is no cover to take a colour from, so the veil keeps
+   the vignette and drops the accent. A tinted corner with nothing casting it
+   is the same tell as the blooms. */
+.app.no-art .art-veil {
+  background: linear-gradient(
+    180deg,
+    rgba(8, 8, 10, 0.42) 0%,
+    rgba(8, 8, 10, 0.68) 58%,
+    rgba(8, 8, 10, 0.88) 100%
+  );
 }
 
 .backdrop-solid .art-bed,
@@ -1854,17 +1860,22 @@ p {
    notices and toast
    ------------------------------------------------------------ */
 
+/* A notice is a margin note, not a card. Filled blocks were the last place in
+   the app where a rounded surface appeared with nothing on it: an empty
+   library rendered as a grey slab. A hairline on the leading edge says the
+   same thing and stays out of the layout's way. */
 .notice {
-  padding: 16px 18px;
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.045);
+  padding: 2px 0 2px 14px;
+  border-left: 1px solid var(--hairline-strong);
+  border-radius: 0;
+  background: none;
   color: var(--sub);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .notice-error {
-  background: rgba(229, 72, 77, 0.12);
+  border-left-color: rgba(229, 72, 77, 0.6);
   color: #ffb4b6;
 }
 
@@ -1872,10 +1883,8 @@ p {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--sub);
-  line-height: 1.55;
+  gap: 12px;
+  border-left-color: var(--hairline);
   max-width: 64ch;
 }
 
