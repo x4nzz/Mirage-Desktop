@@ -37,7 +37,10 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build
+      - name: Build renderer and main
+        run: npm run build
+
+      - name: Package
         run: npx electron-builder --win --x64 --publish never
 
       - name: Upload artifacts
@@ -74,7 +77,10 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      - name: Build
+      - name: Build renderer and main
+        run: npm run build
+
+      - name: Package
         run: npx electron-builder --linux --x64 --publish never
 
       - name: Upload artifacts
