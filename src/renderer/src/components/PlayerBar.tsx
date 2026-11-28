@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { engine } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { artistLine, formatTime } from "../lib/format";
@@ -27,12 +28,81 @@ import {
  * whole bar is the play button. Everything here is that, sized for a desktop
  * window instead of a phone.
  */
+/**
+ * The scrubber.
+ *
+ * `timeupdate` fires about four times a second, which is enough for a state
+ * store and nowhere near enough for a playhead: the thumb visibly steps. This
+ * reads the live clock on every frame and writes straight to the input and the
+ * time label, so the bar moves at frame rate without re-rendering the bar
+ * sixty times a second. Nothing is written while a drag is in progress, or the
+ * thumb would fight the pointer.
+ */
+function SeekBar({ duration }: { duration: number }): JSX.Element {
+  const s = useMirage();
+  const input = useRef<HTMLInputElement | null>(null);
+  const elapsed = useRef<HTMLSpanElement | null>(null);
+  const dragging = useRef(false);
+
+  useEffect(() => {
+    let frame = 0;
+
+    const tick = (): void => {
+      const node = input.current;
+      const label = elapsed.current;
+      if (node && label && !dragging.current) {
+        const total = Math.max(1, duration);
+        const now = Math.min(Math.max(0, engine.clock()), total);
+        node.value = String(now);
+        node.style.setProperty("--progress", `${(now / total) * 100}%`);
+        label.textContent = formatTime(now);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [duration]);
+
+  return (
+    <>
+      <span className="pbar-time" ref={elapsed}>
+        {formatTime(s.position)}
+      </span>
+      <input
+        ref={input}
+        className="pbar-scrub"
+        type="range"
+        min={0}
+        max={Math.max(1, duration)}
+        step={250}
+        defaultValue={Math.min(s.position, duration || 1)}
+        onChange={(event) => engine.seek(Number(event.target.value))}
+        onPointerDown={() => {
+          dragging.current = true;
+        }}
+        onPointerUp={() => {
+          dragging.current = false;
+        }}
+        onKeyDown={() => {
+          dragging.current = true;
+        }}
+        onKeyUp={() => {
+          dragging.current = false;
+        }}
+        aria-label="Seek"
+        disabled={!s.track}
+      />
+      <span className="pbar-time">{formatTime(duration)}</span>
+    </>
+  );
+}
+
 export function PlayerBar(): JSX.Element {
   const s = useMirage();
 
   const liked = engine.isLiked(s.track);
   const duration = s.duration || s.track?.durationMs || 0;
-  const progress = duration > 0 ? Math.min(1, s.position / duration) : 0;
   const volume = s.config.muted ? 0 : s.config.volume;
 
   return (
@@ -124,20 +194,7 @@ export function PlayerBar(): JSX.Element {
         </div>
 
         <div className="pbar-progress">
-          <span className="pbar-time">{formatTime(s.position)}</span>
-          <input
-            className="pbar-scrub"
-            type="range"
-            min={0}
-            max={Math.max(1, duration)}
-            step={250}
-            value={Math.min(s.position, duration || 1)}
-            onChange={(event) => engine.seek(Number(event.target.value))}
-            style={cssVars({ "--progress": `${progress * 100}%` })}
-            aria-label="Seek"
-            disabled={!s.track}
-          />
-          <span className="pbar-time">{formatTime(duration)}</span>
+          <SeekBar duration={duration} />
         </div>
       </div>
 
@@ -178,7 +235,8 @@ export function PlayerBar(): JSX.Element {
             value={volume}
             onChange={(event) => engine.setVolume(Number(event.target.value))}
             style={cssVars({ "--progress": `${volume * 100}%` })}
-            aria-label="Volume"          />
+            aria-label="Volume"
+          />
         </div>
       </div>
     </footer>

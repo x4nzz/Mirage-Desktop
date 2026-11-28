@@ -3059,12 +3059,6 @@ body {
   letter-spacing: -0.032em;
 }
 
-:focus-visible {
-  outline: 2px solid rgba(var(--accent2-rgb), 0.7);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
 /* ------------------------------------------------------------
    settings: fields, theme picker
    ------------------------------------------------------------ */
