@@ -1,4 +1,11 @@
-import type { EngineInfo, LyricsResult, StreamResult, Track } from "../shared/types";
+import type {
+  EngineInfo,
+  LocalLibraryState,
+  LyricsResult,
+  SourceInfo,
+  StreamResult,
+  Track,
+} from "../shared/types";
 
 /**
  * Declared by hand rather than re-exported from ./index, because this file is
@@ -9,13 +16,14 @@ declare global {
   interface Window {
     mirage: {
       search(query: string, limit?: number, source?: string): Promise<Track[]>;
-      sources(): Promise<{ id: string; label: string }[]>;
+      sources(): Promise<SourceInfo[]>;
       stream(track: Track): Promise<StreamResult>;
-      lyrics(
-        title: string,
-        artist: string,
-        durationMs: number
-      ): Promise<LyricsResult>;
+      lyrics(title: string, artist: string, durationMs: number): Promise<LyricsResult>;
+      artwork(track: Track): Promise<string | null>;
+      artworkBatch(tracks: Track[]): Promise<Record<string, string>>;
+      pickLocalFolder(): Promise<LocalLibraryState>;
+      localState(): Promise<LocalLibraryState>;
+      clearLocalLibrary(): Promise<LocalLibraryState>;
       engineInfo(): Promise<EngineInfo>;
       minimize(): void;
       maximize(): void;

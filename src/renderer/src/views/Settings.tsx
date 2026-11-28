@@ -10,7 +10,7 @@ const BACKDROPS: { id: Backdrop; label: string; hint: string }[] = [
 ];
 
 export function Settings(): JSX.Element {
-  const { config, engine: engineVersion, recent, liked } = useMirage();
+  const { config, engine: engineVersion, recent, liked, sources, local } = useMirage();
 
   return (
     <div className="view settings">
@@ -18,6 +18,54 @@ export function Settings(): JSX.Element {
         <h1 className="view-title">Settings</h1>
         <p className="view-sub">Everything here is live. No apply step.</p>
       </header>
+
+      <section className="panel">
+        <h2 className="panel-title">Sources</h2>
+
+        {sources.map((source) => (
+          <div className="row-field" key={source.id}>
+            <div>
+              <span className="field-label">{source.label}</span>
+              <span className="field-hint block">{source.note}</span>
+            </div>
+            <span className={`badge${source.ready ? "" : " badge-quiet"}`}>
+              {source.ready ? "ready" : "not set up"}
+            </span>
+          </div>
+        ))}
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Music folder</span>
+            <span className="field-hint block">
+              {local.scanning
+                ? "Scanning. Tags and covers are read once, then indexed."
+                : local.folder
+                  ? `${local.tracks} tracks in ${local.folder}`
+                  : "Nothing indexed. MP3, FLAC and M4A are read directly, no extra tools."}
+            </span>
+          </div>
+          <div className="row-actions">
+            <button
+              className="pill pill-solid"
+              type="button"
+              onClick={() => void engine.pickLocalFolder()}
+              disabled={local.scanning}
+            >
+              {local.folder ? "Rescan" : "Choose folder"}
+            </button>
+            {local.tracks > 0 && (
+              <button
+                className="pill"
+                type="button"
+                onClick={() => void engine.clearLocalLibrary()}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="panel">
         <h2 className="panel-title">Appearance</h2>
@@ -163,13 +211,36 @@ export function Settings(): JSX.Element {
           </div>
           <span className="badge">ready</span>
         </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Lyrics</span>
+            <span className="field-hint block">
+              LRCLIB, NetEase, Kugou and lyrics.ovh are asked together. The synced
+              sheet whose last line lands nearest the end of the track wins.
+            </span>
+          </div>
+          <span className="badge">4 providers</span>
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Artwork</span>
+            <span className="field-hint block">
+              Deezer, iTunes and Cover Art Archive, scored against title, artist
+              and duration before a square cover replaces the video thumbnail.
+            </span>
+          </div>
+          <span className="badge">3 providers</span>
+        </div>
       </section>
 
       <section className="panel panel-quiet">
-        <h2 className="panel-title">Mirage Desktop 0.1.0</h2>
+        <h2 className="panel-title">Mirage Desktop 0.2.0</h2>
         <p className="field-hint block">
-          A BitChord-shaped player for the desktop: YouTube Music now, SoundCloud,
-          local files and Spotify on the roadmap. MIT licensed.
+          A BitChord-shaped player for the desktop: YouTube Music, SoundCloud and
+          local files in one queue. Spotify and a module loader are next. MIT
+          licensed.
         </p>
       </section>
     </div>

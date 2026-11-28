@@ -1,11 +1,129 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
-import { join } from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from "electron";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import type { SourceId, Track } from "../shared/types";
+import { resolveArtwork, resolveArtworkBatch } from "./artwork";
 import { lyrics } from "./lyrics";
-import { resolveStream, search, searchable } from "./sources";
+import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
+import { resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, ensureBinary } from "./ytdlp";
 
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * Two private schemes, both of them allow-lists rather than file servers:
+ *
+ *   mirage://local/<id>   an audio file the library indexed
+ *   mirage://cover/<id>   a cover extracted from that file
+ *
+ * Neither accepts a path. The renderer asks for an id it was handed, and
+ * the main process maps that id back to a path it chose. A guessed id is a
+ * 404, which is the point.
+ */
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "mirage",
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: false,
+    },
+  },
+]);
+
+const MIME: Record<string, string> = {
+  ".mp3": "audio/mpeg",
+  ".flac": "audio/flac",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
+  ".wav": "audio/wav",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+};
+
+/**
+ * Range support is not optional here: without a 206 response the audio
+ * element cannot seek inside a local file, so the scrubber goes dead the
+ * moment the user drags it.
+ */
+async function serve(file: string, request: Request): Promise<Response> {
+  const info = await stat(file);
+  const type = MIME[extname(file).toLowerCase()] || "application/octet-stream";
+  const range = request.headers.get("Range");
+
+  if (range) {
+    const match = /bytes=(\d*)-(\d*)/.exec(range);
+    const start = match?.[1] ? Number(match[1]) : 0;
+    const end = match?.[2] ? Math.min(Number(match[2]), info.size - 1) : info.size - 1;
+
+    if (start >= info.size || start > end) {
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": `bytes */${info.size}` },
+      });
+    }
+
+    const stream = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream;
+    return new Response(stream, {
+      status: 206,
+      headers: {
+        "Content-Type": type,
+        "Content-Length": String(end - start + 1),
+        "Content-Range": `bytes ${start}-${end}/${info.size}`,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const stream = Readable.toWeb(createReadStream(file)) as ReadableStream;
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(info.size),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function handleMirage(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const name = decodeURIComponent(url.pathname.replace(/^\//, ""));
+
+  if (url.hostname === "cover") {
+    // covers are written by us as <20 hex>.jpg|png - nothing else is served
+    if (!/^[a-f0-9]{20}\.(jpg|png)$/.test(name)) {
+      return new Response("not found", { status: 404 });
+    }
+    const file = join(app.getPath("userData"), "covers", name);
+    try {
+      return await serve(file, request);
+    } catch {
+      return new Response("not found", { status: 404 });
+    }
+  }
+
+  if (url.hostname === "local") {
+    const file = pathFor(name);
+    if (!file) return new Response("not found", { status: 404 });
+    try {
+      return await serve(file, request);
+    } catch {
+      return new Response("not found", { status: 404 });
+    }
+  }
+
+  return new Response("not found", { status: 404 });
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -15,7 +133,7 @@ function createWindow(): void {
     minHeight: 620,
     show: false,
     frame: false,
-    backgroundColor: "#07080c",
+    backgroundColor: "#0a0a0b",
     roundedCorners: true,
     titleBarStyle: "hidden",
     webPreferences: {
@@ -28,12 +146,8 @@ function createWindow(): void {
 
   mainWindow.once("ready-to-show", () => mainWindow?.show());
 
-  mainWindow.on("maximize", () =>
-    mainWindow?.webContents.send("window:state", true)
-  );
-  mainWindow.on("unmaximize", () =>
-    mainWindow?.webContents.send("window:state", false)
-  );
+  mainWindow.on("maximize", () => mainWindow?.webContents.send("window:state", true));
+  mainWindow.on("unmaximize", () => mainWindow?.webContents.send("window:state", false));
 
   // external links open in the real browser, never in the shell
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -53,35 +167,44 @@ function createWindow(): void {
    ipc
    ---------------------------------------------------------- */
 
-ipcMain.handle(
-  "search",
-  async (_event, query: unknown, limit: unknown, source: unknown) => {
-    return search(
-      String(query ?? ""),
-      String(source ?? "ytmusic") as SourceId,
-      Math.min(50, Math.max(1, Number(limit) || 24))
-    );
-  }
-);
-
-ipcMain.handle("stream", async (_event, track: Track) => {
-  return resolveStream(track);
+ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: unknown) => {
+  return search(
+    String(query ?? ""),
+    String(source ?? "ytmusic") as SourceId,
+    Math.min(50, Math.max(1, Number(limit) || 24))
+  );
 });
 
-ipcMain.handle(
-  "lyrics",
-  async (_event, title: unknown, artist: unknown, durationMs: unknown) => {
-    return lyrics(
-      String(title ?? ""),
-      String(artist ?? ""),
-      Number(durationMs) || 0
-    );
-  }
+ipcMain.handle("stream", async (_event, track: Track) => resolveStream(track));
+
+ipcMain.handle("lyrics", async (_event, title: unknown, artist: unknown, durationMs: unknown) =>
+  lyrics(String(title ?? ""), String(artist ?? ""), Number(durationMs) || 0)
 );
 
-ipcMain.handle("sources", () =>
-  searchable().map(({ id, label }) => ({ id, label }))
+ipcMain.handle("sources", () => sourceInfo());
+
+ipcMain.handle("artwork", async (_event, track: Track) => resolveArtwork(track));
+
+ipcMain.handle("artwork:batch", async (_event, tracks: Track[]) =>
+  resolveArtworkBatch(Array.isArray(tracks) ? tracks.slice(0, 40) : [])
 );
+
+ipcMain.handle("local:pick", async () => {
+  const target = mainWindow;
+  if (!target) return localState();
+
+  const picked = await dialog.showOpenDialog(target, {
+    title: "Choose a music folder",
+    properties: ["openDirectory"],
+    buttonLabel: "Scan this folder",
+  });
+
+  if (picked.canceled || !picked.filePaths.length) return localState();
+  return scanFolder(picked.filePaths[0]);
+});
+
+ipcMain.handle("local:state", () => localState());
+ipcMain.handle("local:clear", () => clearLibrary());
 
 ipcMain.handle("engine:info", async () => {
   await ensureBinary().catch(() => "");
@@ -101,6 +224,8 @@ ipcMain.on("window:close", () => mainWindow?.close());
    ---------------------------------------------------------- */
 
 void app.whenReady().then(() => {
+  protocol.handle("mirage", handleMirage);
+
   createWindow();
 
   // warm the engine in the background so the first search is not a

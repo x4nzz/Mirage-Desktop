@@ -1,4 +1,10 @@
-import type { LyricsResult, SourceId, Track } from "../../../shared/types";
+import type {
+  LocalLibraryState,
+  LyricsResult,
+  SourceId,
+  SourceInfo,
+  Track,
+} from "../../../shared/types";
 import { extractAccent, fallbackAccent, type Accent } from "./accent";
 import { clamp } from "./format";
 
@@ -44,6 +50,9 @@ export interface MirageState {
 
   lyrics: LyricsResult | null;
   lyricsLoading: boolean;
+
+  sources: SourceInfo[];
+  local: LocalLibraryState;
 
   error: string | null;
   engine: string;
@@ -126,6 +135,8 @@ class MirageEngine {
       searchError: null,
       lyrics: null,
       lyricsLoading: false,
+      sources: [],
+      local: { folder: null, tracks: 0, scanning: false },
       error: null,
       engine: "checking",
       nowPlayingOpen: false,
@@ -137,6 +148,7 @@ class MirageEngine {
     this.audio.volume = config.muted ? 0 : config.volume;
     this.bindAudio();
     void this.loadEngineInfo();
+    void this.refreshSources();
   }
 
   /* ----------------------------------------------------------
@@ -252,6 +264,7 @@ class MirageEngine {
       this.pushRecent(track);
       void this.refreshAccent(track);
       void this.loadLyrics(track);
+      void this.hydrateArt([track]);
     } catch (err) {
       if (token !== this.loadToken) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -398,11 +411,95 @@ class MirageEngine {
       // a slower earlier query must not overwrite a newer one
       if (this.state.query.trim() !== trimmed || this.state.source !== source) return;
       this.set({ results, searching: false, searchError: null });
+      void this.hydrateArt(results);
     } catch (err) {
       if (this.state.query.trim() !== trimmed || this.state.source !== source) return;
       const message = err instanceof Error ? err.message : String(err);
       this.set({ searching: false, searchError: message, results: [] });
     }
+  }
+
+  /* ----------------------------------------------------------
+     artwork
+     ---------------------------------------------------------- */
+
+  /** keys already asked for, so a miss is asked once and never again */
+  private artAsked = new Set<string>();
+
+  private async hydrateArt(tracks: Track[]): Promise<void> {
+    const pending = tracks.filter(
+      (track) =>
+        track.source !== "local" &&
+        !track.artHi &&
+        !this.artAsked.has(`${track.source}:${track.id}`)
+    );
+    if (!pending.length) return;
+
+    for (const track of pending) this.artAsked.add(`${track.source}:${track.id}`);
+
+    const map = await window.mirage
+      .artworkBatch(pending.slice(0, 24))
+      .catch(() => ({} as Record<string, string>));
+
+    if (!Object.keys(map).length) return;
+    this.applyArt(map);
+  }
+
+  /**
+   * The resolver answers with a square catalogue cover. Patching every list
+   * that holds the track means the thumbnail in the queue and the artwork on
+   * the full-screen view are the same image, not two crops of the same video.
+   */
+  private applyArt(map: Record<string, string>): void {
+    const patch = (track: Track): Track => {
+      const url = map[`${track.source}:${track.id}`];
+      return url && url !== track.artHi ? { ...track, artHi: url } : track;
+    };
+
+    this.set({
+      results: this.state.results.map(patch),
+      recent: this.state.recent.map(patch),
+      liked: this.state.liked.map(patch),
+      queue: this.state.queue.map(patch),
+      track: this.state.track ? patch(this.state.track) : null,
+    });
+
+    writeJson(RECENT_KEY, this.state.recent);
+    writeJson(LIKED_KEY, this.state.liked);
+  }
+
+  /* ----------------------------------------------------------
+     sources
+     ---------------------------------------------------------- */
+
+  async refreshSources(): Promise<void> {
+    try {
+      const sources = await window.mirage.sources();
+      this.set({ sources });
+    } catch {
+      this.set({ sources: [] });
+    }
+  }
+
+  async pickLocalFolder(): Promise<void> {
+    this.set({ local: { ...this.state.local, scanning: true } });
+    try {
+      const local = await window.mirage.pickLocalFolder();
+      this.set({ local });
+      if (local.tracks > 0) {
+        this.set({ source: "local", results: [], query: "" });
+        void this.refreshSources();
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.set({ local: { ...this.state.local, scanning: false }, error: message });
+    }
+  }
+
+  async clearLocalLibrary(): Promise<void> {
+    const local = await window.mirage.clearLocalLibrary();
+    this.set({ local, results: [], queue: [], track: null, index: -1 });
+    void this.refreshSources();
   }
 
   /* ----------------------------------------------------------

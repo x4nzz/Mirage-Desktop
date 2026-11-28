@@ -23,8 +23,8 @@
   --blur: 90px;
   --radius: 18px;
 
-  --bg: #07080c;
-  --bg-2: #0b0d13;
+  --bg: #0a0a0c;
+  --bg-2: #0f0f12;
 
   --text: #ffffff;
   --sub: rgba(255, 255, 255, 0.6);
@@ -36,6 +36,12 @@
   --hairline: rgba(255, 255, 255, 0.06);
   --hairline-strong: rgba(255, 255, 255, 0.12);
   --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+
+  /* three radii, not one. a pane, a row and a piece of art are different
+     objects and rounding them identically is what makes a shell read as
+     a template rather than a room. */
+  --radius-row: 10px;
+  --radius-art: 8px;
 
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.36);
   --shadow-lift: 0 28px 70px rgba(0, 0, 0, 0.5);
@@ -176,7 +182,7 @@ p {
       rgba(var(--accent2-rgb), 0.16),
       transparent 62%
     ),
-    linear-gradient(180deg, rgba(7, 8, 12, 0.24), rgba(7, 8, 12, 0.48) 58%, rgba(7, 8, 12, 0.7));
+    linear-gradient(180deg, rgba(10, 10, 12, 0.24), rgba(10, 10, 12, 0.48) 58%, rgba(10, 10, 12, 0.7));
   transition: background 700ms var(--ease-out);
 }
 
@@ -370,10 +376,9 @@ p {
 
 .sidebar-heading {
   padding: 0 12px;
-  font-size: 10.5px;
-  font-weight: 640;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
   color: var(--sub-2);
 }
 
@@ -748,54 +753,60 @@ p {
 }
 
 /* ------------------------------------------------------------
-   sources
+   sources - a rail, not a card grid.
+   Four identical filled boxes is the shape every generated
+   dashboard reaches for. A row of names with a status dot says
+   the same thing with none of the furniture.
    ------------------------------------------------------------ */
 
-.source-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
-}
-
-.source-card {
+.source-rail {
   display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  color: var(--sub-2);
-  font-size: 12.5px;
+  flex-wrap: wrap;
+  gap: 4px 26px;
 }
 
-.source-card.is-live {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text);
+.source-line {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 6px 2px;
+  border-radius: var(--radius-row);
+  text-align: left;
+  transition: color var(--fast) ease;
 }
 
 .source-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
   flex: 0 0 auto;
+  transform: translateY(-1px);
 }
 
-.source-card.is-live .source-dot {
+.source-dot.is-live {
   background: var(--accent-2);
-  box-shadow: 0 0 10px rgba(var(--accent2-rgb), 0.9);
+  box-shadow: 0 0 8px rgba(var(--accent2-rgb), 0.8);
 }
 
-.source-name {
+.source-line-name {
+  font-size: 13px;
   font-weight: 560;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
+  color: var(--text);
 }
 
-.source-note {
-  margin-left: auto;
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
+.source-line-note {
+  font-size: 11.5px;
   color: var(--sub-2);
+  max-width: 26ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-line:hover .source-line-name {
+  color: var(--accent-2);
 }
 
 /* ------------------------------------------------------------
@@ -985,14 +996,51 @@ p {
    ------------------------------------------------------------ */
 
 .source-tabs {
+  display: flex;
   align-items: center;
-  margin-bottom: 14px;
+  gap: 22px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.source-tab {
+  position: relative;
+  padding: 0 0 11px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.012em;
+  color: var(--sub-2);
+  transition: color var(--fast) ease;
+}
+
+.source-tab:hover {
+  color: var(--sub);
+}
+
+.source-tab.is-active {
+  color: var(--text);
+}
+
+.source-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-2);
 }
 
 .source-tabs-note {
   margin-left: auto;
-  font-size: 11px;
+  padding-bottom: 11px;
+  max-width: 46ch;
+  font-size: 11.5px;
   color: var(--sub-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .search-field {
@@ -1076,6 +1124,26 @@ p {
 .notice-error {
   background: rgba(229, 72, 77, 0.12);
   color: #ffb4b6;
+}
+
+.notice-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sub);
+  line-height: 1.55;
+  max-width: 64ch;
+}
+
+.notice-empty strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.notice-action {
+  margin-top: 2px;
 }
 
 .toast {
@@ -1473,16 +1541,26 @@ p {
   }
 }
 
-.np-bed {
+.art-bed-stack {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.art-bed-layer {
   position: absolute;
   inset: -30%;
-  z-index: -2;
-  background-image: var(--np-art, none);
   background-size: cover;
   background-position: center;
   filter: blur(96px) saturate(240%) brightness(0.62);
   transform: scale(1.2);
-  transition: filter 600ms var(--ease-out), opacity 600ms var(--ease-out);
+  transition: opacity 900ms var(--ease-out), filter 600ms var(--ease-out);
+}
+
+.art-bed-layer.is-leaving {
+  opacity: 0;
 }
 
 .np-veil {
@@ -1495,20 +1573,20 @@ p {
       rgba(var(--accent-rgb), 0.16),
       transparent 62%
     ),
-    linear-gradient(180deg, rgba(6, 7, 10, 0.4), rgba(6, 7, 10, 0.78));
+    linear-gradient(180deg, rgba(8, 8, 10, 0.4), rgba(8, 8, 10, 0.78));
   transition: background 600ms var(--ease-out);
 }
 
-.now-playing.backdrop-dim .np-bed {
+.now-playing.backdrop-dim .art-bed-layer {
   filter: blur(110px) saturate(190%) brightness(0.3);
   opacity: 0.6;
 }
 
 .now-playing.backdrop-dim .np-veil {
-  background: linear-gradient(180deg, rgba(4, 5, 8, 0.66), rgba(4, 5, 8, 0.9));
+  background: linear-gradient(180deg, rgba(6, 6, 8, 0.66), rgba(6, 6, 8, 0.9));
 }
 
-.now-playing.backdrop-solid .np-bed {
+.now-playing.backdrop-solid .art-bed-layer {
   opacity: 0;
 }
 
@@ -1516,12 +1594,12 @@ p {
   background: var(--bg);
 }
 
-.now-playing.backdrop-glass .np-bed {
+.now-playing.backdrop-glass .art-bed-layer {
   filter: blur(130px) saturate(180%) brightness(0.4);
 }
 
 .now-playing.backdrop-glass .np-veil {
-  background: rgba(9, 11, 16, 0.6);
+  background: rgba(9, 9, 12, 0.6);
   backdrop-filter: blur(46px) saturate(150%);
   -webkit-backdrop-filter: blur(46px) saturate(150%);
 }
@@ -1568,16 +1646,15 @@ p {
 }
 
 .np-kicker {
-  font-size: 10px;
-  font-weight: 680;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.52);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .np-source {
-  font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.34);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.38);
 }
 
 .np-body {
@@ -1602,13 +1679,105 @@ p {
   }
 }
 
-.np-cover {
-  max-width: min(46vh, 420px);
-  max-height: min(46vh, 420px);
-  width: 420px !important;
-  height: auto !important;
+/* ------------------------------------------------------------
+   the cover stage
+   ------------------------------------------------------------
+   The only ambient motion in the app, and it lives here because
+   this is the one screen opened to look at something. The plate
+   crossfades on a track change and the image inside it drifts on
+   a 54 second alternate, so a still cover never reads as a
+   screenshot pasted into a window.
+   ------------------------------------------------------------ */
+
+.art-stage {
+  position: relative;
+  width: min(44vh, 400px);
   aspect-ratio: 1;
-  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.62);
+  flex: 0 0 auto;
+  animation: stage-in 520ms var(--ease-out) both;
+}
+
+.art-stage.is-clickable {
+  cursor: pointer;
+}
+
+.art-halo {
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    50% 50% at 50% 56%,
+    rgba(var(--accent-rgb), 0.46),
+    transparent 72%
+  );
+  filter: blur(46px);
+  opacity: 0.8;
+  transition: background 800ms var(--ease-out);
+}
+
+.art-plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.6),
+    0 1px 0 rgba(255, 255, 255, 0.08) inset;
+  transform: translateZ(0);
+}
+
+.art-plate.is-live {
+  animation: plate-in 620ms var(--ease-out) both;
+}
+
+.art-plate.is-leaving {
+  animation: plate-out 1050ms var(--ease-out) both;
+}
+
+.art-plate-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: 50% 46%;
+}
+
+.art-plate.is-live .art-plate-image {
+  animation: art-drift 54s ease-in-out infinite alternate;
+}
+
+@keyframes art-drift {
+  from {
+    transform: scale(1.03) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.12) translate3d(-2.1%, -1.4%, 0);
+  }
+}
+
+@keyframes plate-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes plate-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
 }
 
 .np-foot {
@@ -1785,9 +1954,8 @@ p {
 
 .lyrics-credit {
   align-self: center;
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: -0.002em;
   color: rgba(255, 255, 255, 0.26);
   margin-top: 8px;
 }
@@ -2014,10 +2182,22 @@ p {
   border-radius: 999px;
   background: rgba(var(--accent2-rgb), 0.14);
   color: var(--accent-2);
-  font-size: 10.5px;
-  font-weight: 620;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: -0.004em;
+  white-space: nowrap;
+}
+
+.badge-quiet {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sub-2);
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 /* ------------------------------------------------------------
@@ -2070,6 +2250,22 @@ p {
 .queue-panel ::-webkit-scrollbar,
 .now-playing ::-webkit-scrollbar {
   width: 0;
+}
+
+/* ------------------------------------------------------------
+   focus
+   ------------------------------------------------------------
+   Keyboard users get a ring on the thing they are on. It is
+   drawn as an outline so it never shifts a layout by a pixel.
+   ------------------------------------------------------------ */
+
+:where(button, input, [role="button"], a, [tabindex]):focus-visible {
+  outline: 2px solid rgba(var(--accent2-rgb), 0.85);
+  outline-offset: 2px;
+}
+
+.art-stage:focus-visible {
+  outline-offset: 8px;
 }
 
 /* ------------------------------------------------------------

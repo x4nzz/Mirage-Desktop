@@ -14,8 +14,10 @@ function greeting(): string {
 }
 
 export function Home(): JSX.Element {
-  const { recent, liked, track, playing, results, query } = useMirage();
+  const s = useMirage();
+  const { recent, liked, track, playing, results, query } = s;
   const hero = track || recent[0] || null;
+  const art = hero ? hero.artHi || hero.artUrl : "";
 
   return (
     <div className="view home">
@@ -29,10 +31,7 @@ export function Home(): JSX.Element {
       </header>
 
       {hero ? (
-        <section
-          className="hero"
-          style={cssVars({ "--hero-art": `url("${hero.artUrl}")` })}
-        >
+        <section className="hero" style={cssVars({ "--hero-art": art ? `url("${art}")` : "none" })}>
           <div className="hero-glow" aria-hidden />
           <Cover track={hero} size={132} rounded={12} className="hero-art" />
 
@@ -52,19 +51,11 @@ export function Home(): JSX.Element {
                 <IconPlay size={14} />
                 {playing && track?.id === hero.id ? "Playing" : "Play"}
               </button>
-              <button
-                className="pill"
-                type="button"
-                onClick={() => engine.setView("search")}
-              >
+              <button className="pill" type="button" onClick={() => engine.setView("search")}>
                 <IconSearch size={14} />
                 Search
               </button>
-              <button
-                className="pill"
-                type="button"
-                onClick={() => engine.setPalette(true)}
-              >
+              <button className="pill" type="button" onClick={() => engine.setPalette(true)}>
                 <IconSpark size={14} />
                 Commands
               </button>
@@ -78,8 +69,8 @@ export function Home(): JSX.Element {
             <span className="hero-kicker">Mirage</span>
             <h2 className="hero-title">Search anything. Play everything.</h2>
             <p className="hero-artist">
-              YouTube Music is wired in. SoundCloud, local files and Spotify are
-              next on the bench.
+              YouTube Music and SoundCloud are wired in. Point Mirage at a folder
+              and your own files join the same queue.
             </p>
             <div className="hero-actions">
               <button
@@ -98,23 +89,36 @@ export function Home(): JSX.Element {
       <section className="shelf">
         <div className="shelf-head">
           <h2 className="shelf-title">Sources</h2>
-          <span className="shelf-count">one queue, many resolvers</span>
+          <button
+            className="shelf-more"
+            type="button"
+            onClick={() => engine.setView("settings")}
+          >
+            Manage
+          </button>
         </div>
-        <div className="source-grid">
-          {[
-            { name: "YouTube Music", note: "wired in", live: true },
-            { name: "SoundCloud", note: "next", live: false },
-            { name: "Local files", note: "planned", live: false },
-            { name: "Spotify", note: "Premium only", live: false },
-          ].map((source) => (
-            <div
-              key={source.name}
-              className={`source-card${source.live ? " is-live" : ""}`}
+        <div className="source-rail">
+          {(s.sources.length
+            ? s.sources
+            : [
+                { id: "ytmusic", label: "YouTube Music", ready: true, note: "Ready" },
+                { id: "soundcloud", label: "SoundCloud", ready: true, note: "Ready" },
+                { id: "local", label: "Local files", ready: false, note: "No folder" },
+              ]
+          ).map((source) => (
+            <button
+              key={source.id}
+              type="button"
+              className="source-line"
+              onClick={() => {
+                engine.setSource(source.id as typeof s.source);
+                engine.setView("search");
+              }}
             >
-              <span className="source-dot" aria-hidden />
-              <span className="source-name">{source.name}</span>
-              <span className="source-note">{source.note}</span>
-            </div>
+              <span className={`source-dot${source.ready ? " is-live" : ""}`} aria-hidden />
+              <span className="source-line-name">{source.label}</span>
+              <span className="source-line-note">{source.ready ? source.note : "Not set up"}</span>
+            </button>
           ))}
         </div>
       </section>
@@ -122,24 +126,21 @@ export function Home(): JSX.Element {
       <section className="shelf">
         <div className="shelf-head">
           <h2 className="shelf-title">Quick picks</h2>
-          <span className="shelf-count">straight into search</span>
         </div>
         <div className="chips">
-          {["lo-fi", "city pop", "jazz", "ambient", "afrobeats", "90s R&B"].map(
-            (word) => (
-              <button
-                key={word}
-                className="chip"
-                type="button"
-                onClick={() => {
-                  engine.setView("search");
-                  void engine.search(word);
-                }}
-              >
-                {word}
-              </button>
-            )
-          )}
+          {["lo-fi", "city pop", "jazz", "ambient", "afrobeats", "90s R&B"].map((word) => (
+            <button
+              key={word}
+              className="chip"
+              type="button"
+              onClick={() => {
+                engine.setView("search");
+                void engine.search(word);
+              }}
+            >
+              {word}
+            </button>
+          ))}
         </div>
       </section>
 
@@ -147,11 +148,7 @@ export function Home(): JSX.Element {
         <section className="shelf">
           <div className="shelf-head">
             <h2 className="shelf-title">Results for “{query}”</h2>
-            <button
-              className="shelf-more"
-              type="button"
-              onClick={() => engine.setView("search")}
-            >
+            <button className="shelf-more" type="button" onClick={() => engine.setView("search")}>
               Open search
             </button>
           </div>
@@ -176,11 +173,7 @@ export function Home(): JSX.Element {
         <section className="shelf">
           <div className="shelf-head">
             <h2 className="shelf-title">Recently played</h2>
-            <button
-              className="shelf-more"
-              type="button"
-              onClick={() => engine.setView("library")}
-            >
+            <button className="shelf-more" type="button" onClick={() => engine.setView("library")}>
               See all
             </button>
           </div>

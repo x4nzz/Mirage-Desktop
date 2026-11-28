@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Track } from "../../../shared/types";
 import { artistLine } from "../lib/format";
 
@@ -10,9 +10,12 @@ interface CoverProps {
 }
 
 /**
- * Cover art with a deterministic gradient underneath, so a thumbnail that is
- * slow, blocked or missing still renders as the track's colour instead of a
- * grey hole.
+ * Cover art with two fallbacks underneath it.
+ *
+ * 1. the square catalogue cover from the artwork resolver
+ * 2. the adapter thumbnail (a 16:9 video still, but real)
+ * 3. a gradient derived from the title, so a missing image is still the
+ *    track's colour rather than a grey hole
  */
 export function Cover({
   track,
@@ -20,7 +23,16 @@ export function Cover({
   className = "",
   rounded,
 }: CoverProps): JSX.Element {
-  const [failed, setFailed] = useState(false);
+  const [step, setStep] = useState(0);
+
+  const sources = useMemo(
+    () => [track?.artHi, track?.artUrl].filter((url): url is string => !!url),
+    [track?.artHi, track?.artUrl]
+  );
+
+  useEffect(() => {
+    setStep(0);
+  }, [track?.id, track?.source]);
 
   const hue = useMemo(() => {
     const seed = track ? `${track.title}${track.artists[0] || ""}` : "mirage";
@@ -31,22 +43,27 @@ export function Cover({
     return hash;
   }, [track]);
 
-  const style: React.CSSProperties = {
-    width: size,
-    height: size,
-    borderRadius: rounded ?? Math.round(size * 0.16),
-    background: `linear-gradient(140deg, hsl(${hue} 62% 34%), hsl(${(hue + 48) % 360} 58% 20%))`,
-  };
+  const src = sources[step];
 
   return (
-    <div className={`cover ${className}`} style={style} title={track?.title}>
-      {track && !failed ? (
+    <div
+      className={`cover ${className}`}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: rounded ?? Math.round(size * 0.14),
+        background: `linear-gradient(142deg, hsl(${hue} 54% 30%), hsl(${(hue + 42) % 360} 46% 14%))`,
+      }}
+      title={track?.title}
+    >
+      {src ? (
         <img
-          src={track.artUrl}
+          key={src}
+          src={src}
           alt=""
           loading="lazy"
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => setStep((current) => current + 1)}
         />
       ) : (
         <span className="cover-initial">
@@ -112,7 +129,10 @@ export function TrackRow({
 
       <div className="track-meta">
         <span className="track-title">{track.title}</span>
-        <span className="track-artist">{artistLine(track.artists)}</span>
+        <span className="track-artist">
+          {artistLine(track.artists)}
+          {track.album ? ` · ${track.album}` : ""}
+        </span>
       </div>
 
       {onLike && (
@@ -122,7 +142,16 @@ export function TrackRow({
           title={liked ? "Remove from library" : "Save to library"}
           onClick={onLike}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill={liked ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round" aria-hidden>
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill={liked ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth={1.9}
+            strokeLinejoin="round"
+            aria-hidden
+          >
             <path d="M12 19.2s-7.4-4.4-7.4-9.1a4 4 0 0 1 7.4-2.3 4 4 0 0 1 7.4 2.3c0 4.7-7.4 9.1-7.4 9.1Z" />
           </svg>
         </button>

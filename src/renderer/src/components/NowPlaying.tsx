@@ -3,8 +3,8 @@ import { engine } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { artistLine, formatTime } from "../lib/format";
 import { useMirage } from "../lib/useMirage";
+import { ArtBackdrop, ArtStage } from "./ArtStage";
 import { Lyrics } from "./Lyrics";
-import { Cover } from "./Track";
 import {
   IconChevronDown,
   IconHeart,
@@ -18,28 +18,43 @@ import {
 
 type Mode = "cover" | "lyrics";
 
+const SOURCE_LABEL: Record<string, string> = {
+  ytmusic: "YouTube Music",
+  soundcloud: "SoundCloud",
+  local: "Local file",
+  spotify: "Spotify",
+};
+
 /**
  * The full-screen view. Two modes, one overlay:
  *
- *  cover  - the album art at scale, on its own blurred colour bed
+ *  cover  - the album art, drifting, on its own colour bed
  *  lyrics - the same bed, no art, type carrying everything
  *
- * Apple's rule, and the reason this reads as premium rather than busy:
- * glass belongs to the controls. The content layer has no surface at all -
+ * Glass belongs to the controls. The content layer has no surface at all -
  * no card, no panel, no slab. Only the buttons float.
  */
 export function NowPlaying(): JSX.Element | null {
   const s = useMirage();
   const [mode, setMode] = useState<Mode>("cover");
 
+  const art = s.track ? s.track.artHi || s.track.artUrl : "";
+
   useEffect(() => {
     if (!s.nowPlayingOpen) return;
+
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.preventDefault();
         engine.setNowPlaying(false);
+        return;
+      }
+      if (event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        setMode((current) => (current === "lyrics" ? "cover" : "lyrics"));
       }
     };
+
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [s.nowPlayingOpen]);
@@ -56,15 +71,14 @@ export function NowPlaying(): JSX.Element | null {
   const duration = s.duration || s.track.durationMs;
   const progress = duration > 0 ? Math.min(1, s.position / duration) : 0;
   const liked = engine.isLiked(s.track);
+  const sourceLabel = SOURCE_LABEL[s.track.source] || s.track.source;
 
   return (
     <div
       className={`now-playing mode-${mode} backdrop-${s.config.lyricsBackdrop}`}
-      style={cssVars({
-        "--np-art": `url("${s.track.artUrl}")`,
-      })}
+      style={cssVars({ "--np-art": art ? `url("${art}")` : "none" })}
     >
-      <div className="np-bed" aria-hidden />
+      <ArtBackdrop art={art} />
       <div className="np-veil" aria-hidden />
 
       <header className="np-head">
@@ -82,14 +96,15 @@ export function NowPlaying(): JSX.Element | null {
             {mode === "lyrics" ? "Lyrics" : "Now playing"}
           </span>
           <span className="np-source">
-            {s.track.source === "ytmusic" ? "YouTube Music" : s.track.source}
+            {sourceLabel}
+            {s.track.album ? ` · ${s.track.album}` : ""}
           </span>
         </div>
 
         <button
           className={`np-mode${mode === "lyrics" ? " is-on" : ""}`}
           type="button"
-          title={mode === "lyrics" ? "Show cover" : "Show lyrics"}
+          title={mode === "lyrics" ? "Show cover" : "Show lyrics (L)"}
           onClick={() => setMode(mode === "lyrics" ? "cover" : "lyrics")}
         >
           <IconLyrics size={17} />
@@ -98,9 +113,11 @@ export function NowPlaying(): JSX.Element | null {
 
       <div className="np-body">
         {mode === "cover" ? (
-          <div className="np-cover-wrap">
-            <Cover track={s.track} size={420} rounded={18} className="np-cover" />
-          </div>
+          <ArtStage
+            art={art}
+            title={s.track.title}
+            onActivate={() => setMode("lyrics")}
+          />
         ) : (
           <Lyrics
             lyrics={s.lyrics}

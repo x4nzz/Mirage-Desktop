@@ -47,8 +47,8 @@ export function Lyrics({ lyrics, loading, position, onSeek }: LyricsProps): JSX.
       <div className="lyrics lyrics-status">
         <p className="lyrics-empty-title">No lyrics for this one</p>
         <p className="lyrics-empty-body">
-          LRCLIB has no synced sheet for this track. The audio still plays - the
-          view just stays quiet.
+          LRCLIB, NetEase and Kugou all came back empty. The audio still plays;
+          the view just stays quiet.
         </p>
       </div>
     );
@@ -79,7 +79,9 @@ export function Lyrics({ lyrics, loading, position, onSeek }: LyricsProps): JSX.
         <div className="lyrics-tail" />
 
         <p className="lyrics-credit">
-          {lyrics.synced ? "Synced via LRCLIB" : "Unsynced - timing is approximate"}
+          {lyrics.synced
+            ? `Synced by ${lyrics.source || "LRCLIB"}`
+            : `Plain text from ${lyrics.source || "LRCLIB"} - timing is approximate`}
         </p>
       </div>
     </div>

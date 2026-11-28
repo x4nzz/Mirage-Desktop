@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { EngineInfo, LyricsResult, StreamResult, Track } from "../shared/types";
+import type {
+  EngineInfo,
+  LocalLibraryState,
+  LyricsResult,
+  SourceInfo,
+  StreamResult,
+  Track,
+} from "../shared/types";
 
 /**
  * The renderer gets this object and nothing else. No node, no ipcRenderer,
@@ -10,18 +17,21 @@ const api = {
   search: (query: string, limit?: number, source?: string): Promise<Track[]> =>
     ipcRenderer.invoke("search", String(query ?? ""), Number(limit) || 24, source),
 
-  sources: (): Promise<{ id: string; label: string }[]> =>
-    ipcRenderer.invoke("sources"),
+  sources: (): Promise<SourceInfo[]> => ipcRenderer.invoke("sources"),
 
-  stream: (track: Track): Promise<StreamResult> =>
-    ipcRenderer.invoke("stream", track),
+  stream: (track: Track): Promise<StreamResult> => ipcRenderer.invoke("stream", track),
 
-  lyrics: (
-    title: string,
-    artist: string,
-    durationMs: number
-  ): Promise<LyricsResult> =>
+  lyrics: (title: string, artist: string, durationMs: number): Promise<LyricsResult> =>
     ipcRenderer.invoke("lyrics", title, artist, Number(durationMs) || 0),
+
+  artwork: (track: Track): Promise<string | null> => ipcRenderer.invoke("artwork", track),
+
+  artworkBatch: (tracks: Track[]): Promise<Record<string, string>> =>
+    ipcRenderer.invoke("artwork:batch", tracks),
+
+  pickLocalFolder: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:pick"),
+  localState: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:state"),
+  clearLocalLibrary: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:clear"),
 
   engineInfo: (): Promise<EngineInfo> => ipcRenderer.invoke("engine:info"),
 

@@ -15,7 +15,13 @@ export interface Track {
   artists: string[];
   album?: string;
   durationMs: number;
+  /** adapter art - always present, always cheap (a CDN thumbnail) */
   artUrl: string;
+  /**
+   * square, high-resolution art from the artwork resolver. `artUrl` stays
+   * as the fallback so a resolver miss never leaves a hole.
+   */
+  artHi?: string;
   /** the page the adapter resolved this from - kept so resolve() is cheap */
   url: string;
 }
@@ -39,4 +45,20 @@ export interface LyricsResult {
 
 export interface EngineInfo {
   version: string;
+}
+
+/** what the source registry hands the renderer */
+export interface SourceInfo {
+  id: SourceId;
+  label: string;
+  /** true when the adapter can answer a query right now */
+  ready: boolean;
+  /** one line, sentence case, shown in settings */
+  note: string;
+}
+
+export interface LocalLibraryState {
+  folder: string | null;
+  tracks: number;
+  scanning: boolean;
 }

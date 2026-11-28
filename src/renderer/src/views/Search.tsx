@@ -16,15 +16,21 @@ const SUGGESTIONS = [
   "Beyoncé",
 ];
 
-const SOURCES: { id: SourceId; label: string }[] = [
+/** Shown before the registry answers, so the tabs never pop in late. */
+const FALLBACK: { id: SourceId; label: string }[] = [
   { id: "ytmusic", label: "YouTube Music" },
   { id: "soundcloud", label: "SoundCloud" },
+  { id: "local", label: "Local files" },
 ];
 
 export function Search(): JSX.Element {
   const s = useMirage();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timer = useRef<number | null>(null);
+
+  const sources = s.sources.length ? s.sources : FALLBACK.map((row) => ({ ...row, ready: true, note: "" }));
+  const current = sources.find((row) => row.id === s.source);
+  const needsFolder = s.source === "local" && s.local.tracks === 0;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -53,40 +59,56 @@ export function Search(): JSX.Element {
     <div className="view search">
       <header className="view-head">
         <h1 className="view-title">Search</h1>
-        <p className="view-sub">Two sources, one queue.</p>
+        <p className="view-sub">One queue. Every source drops into it.</p>
       </header>
 
-      <div className="segmented source-tabs">
-        {SOURCES.map((source) => (
+      <div className="source-tabs" role="tablist" aria-label="Source">
+        {sources.map((source) => (
           <button
             key={source.id}
             type="button"
-            className={`segment${s.source === source.id ? " is-active" : ""}`}
+            role="tab"
+            aria-selected={s.source === source.id}
+            className={`source-tab${s.source === source.id ? " is-active" : ""}`}
             onClick={() => engine.setSource(source.id)}
           >
             {source.label}
           </button>
         ))}
-        <span className="source-tabs-note">both go through yt-dlp</span>
+        {current?.note ? <span className="source-tabs-note">{current.note}</span> : null}
       </div>
 
-      <div className="search-field">
-        <IconSearch size={19} />
-        <input
-          ref={inputRef}
-          value={s.query}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit();
-          }}
-          placeholder="Songs, artists, albums…"
-          spellCheck={false}
-          autoComplete="off"
-        />
-        {s.searching && <span className="spinner" />}
-      </div>
+      {needsFolder ? (
+        <div className="notice notice-empty">
+          <strong>No folder indexed yet.</strong> Pick one and Mirage reads the
+          tags, extracts the covers and keeps the library on this machine.
+          <button
+            className="pill pill-solid notice-action"
+            type="button"
+            onClick={() => void engine.pickLocalFolder()}
+          >
+            {s.local.scanning ? "Scanning…" : "Choose a folder"}
+          </button>
+        </div>
+      ) : (
+        <div className="search-field">
+          <IconSearch size={19} />
+          <input
+            ref={inputRef}
+            value={s.query}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submit();
+            }}
+            placeholder="Songs, artists, albums…"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          {s.searching && <span className="spinner" />}
+        </div>
+      )}
 
-      {!s.query && (
+      {!s.query && !needsFolder && (
         <div className="chips">
           {SUGGESTIONS.map((word) => (
             <button
