@@ -547,9 +547,68 @@ p {
 }
 
 /* Settings is a form, not a gallery. Held to a reading measure so a label and
-   its control stay in the same glance on a wide window. */
+   its control stay in the same glance on a wide window. The rail takes the
+   left third of that measure; the form keeps its own. */
 .view.settings {
-  max-width: 940px;
+  max-width: 1140px;
+}
+
+.settings-shell {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+}
+
+/* The index sits still while the form does whatever it does. It is a list of
+   words, not a second sidebar: no icons, no counters, no hover fill. */
+.settings-rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.rail-item {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sub-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.rail-item:hover {
+  color: var(--text);
+}
+
+.rail-item.is-active {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.settings-body {
+  min-width: 0;
+  max-width: 760px;
+}
+
+/* A hidden panel must not be laid out: the flex display below would otherwise
+   beat the attribute's own `display: none`. */
+.panel[hidden] {
+  display: none;
+}
+
+/* One panel is on screen at a time, so the rule that used to separate stacked
+   panels has nothing to separate and reads as a stray line under the header. */
+.settings-body .panel {
+  border-top: none;
+  padding-top: 4px;
 }
 
 /* A windowed view owns the height it was given: the header and tabs stay put
@@ -3016,6 +3075,24 @@ p {
 
   .view {
     padding-right: 20px;
+  }
+
+  /* the rail folds into a horizontal strip before it starts eating the form */
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .settings-rail {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .rail-item {
+    height: 26px;
+    padding: 0 9px;
   }
 }
 

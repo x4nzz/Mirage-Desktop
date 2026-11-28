@@ -139,6 +139,7 @@ const api = {
     ),
 
   engineInfo: (): Promise<EngineInfo> => ipcRenderer.invoke("engine:info"),
+  appVersion: (): Promise<string> => ipcRenderer.invoke("app:version"),
 
   minimize: (): void => ipcRenderer.send("window:minimize"),
   maximize: (): void => ipcRenderer.send("window:maximize"),

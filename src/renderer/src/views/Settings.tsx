@@ -33,6 +33,27 @@ function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * The section index.
+ *
+ * Ten groups stacked in one scroll is a page you have to hunt through, and a
+ * settings page is the one place a reader arrives with a specific question.
+ * The rail answers it in one click and keeps the rest of the form off screen,
+ * which is also what stops a long panel from being the only thing you ever see.
+ */
+const SECTIONS: { id: string; label: string }[] = [
+  { id: "theme", label: "Theme" },
+  { id: "accounts", label: "Accounts" },
+  { id: "sources", label: "Sources" },
+  { id: "appearance", label: "Appearance" },
+  { id: "dj", label: "Mirage DJ" },
+  { id: "playback", label: "Playback" },
+  { id: "discord", label: "Discord" },
+  { id: "behaviour", label: "Behaviour" },
+  { id: "data", label: "Data" },
+  { id: "about", label: "About" },
+];
+
 export function Settings(): JSX.Element {
   const { config, engine: engineVersion, recent, liked, sources, local } = useMirage();
   const d = useDj();
@@ -44,12 +65,15 @@ export function Settings(): JSX.Element {
   const [repairing, setRepairing] = useState(false);
   const [accounts, setAccounts] = useState<AccountState[]>([]);
   const [connecting, setConnecting] = useState<string | null>(null);
+  const [section, setSection] = useState("theme");
+  const [appVersion, setAppVersion] = useState("");
   const provider = dj.provider();
 
   useEffect(() => {
     void window.mirage.artStats().then(setCache).catch(() => setCache(null));
     void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
     void window.mirage.accounts.list().then(setAccounts).catch(() => setAccounts([]));
+    void window.mirage.appVersion().then(setAppVersion).catch(() => setAppVersion(""));
   }, []);
 
   const repairEngine = async (): Promise<void> => {
@@ -94,7 +118,23 @@ export function Settings(): JSX.Element {
         <p className="view-sub">Everything here is live. No apply step.</p>
       </header>
 
-      <section className="panel">
+      <div className="settings-shell">
+        <nav className="settings-rail" aria-label="Settings sections">
+          {SECTIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`rail-item${section === item.id ? " is-active" : ""}`}
+              aria-current={section === item.id ? "true" : undefined}
+              onClick={() => setSection(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="settings-body">
+      <section className="panel" hidden={section !== "theme"}>
         <h2 className="panel-title">Theme</h2>
         <p className="field-hint block panel-note">
           A theme sets the room. The cover still sets the light.
@@ -135,7 +175,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "accounts"}>
         <h2 className="panel-title">Accounts</h2>
         <p className="field-hint block panel-note">
           Signing in is optional and it is the same thing a browser does: the
@@ -183,7 +223,7 @@ export function Settings(): JSX.Element {
         })}
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "sources"}>
         <h2 className="panel-title">Sources</h2>
 
         {sources.map((source) => (
@@ -293,7 +333,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "appearance"}>
         <h2 className="panel-title">Appearance</h2>
 
         <div className="field">
@@ -371,7 +411,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "dj"}>
         <h2 className="panel-title">Mirage DJ</h2>
         <p className="field-hint block panel-note">
           Any OpenAI-compatible endpoint works: OpenAI, Groq, OpenRouter, DeepSeek,
@@ -548,7 +588,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "playback"}>
         <h2 className="panel-title">Playback</h2>
         <p className="field-hint block panel-note">
           Two decks share one audio graph, so a transition is a fader move and
@@ -713,7 +753,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "discord"}>
         <h2 className="panel-title">Discord presence</h2>
         <p className="field-hint block panel-note">
           Mirage speaks the Discord IPC protocol directly. No library, no
@@ -840,7 +880,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "behaviour"}>
         <h2 className="panel-title">Behaviour</h2>
 
         <div className="row-field">
@@ -880,7 +920,7 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel">
+      <section className="panel" hidden={section !== "data"}>
         <h2 className="panel-title">Data</h2>
 
         <div className="row-field">
@@ -946,13 +986,17 @@ export function Settings(): JSX.Element {
         </div>
       </section>
 
-      <section className="panel panel-quiet">
-        <h2 className="panel-title">Mirage Desktop 0.3.0</h2>
+      <section className="panel panel-quiet" hidden={section !== "about"}>
+        <h2 className="panel-title">
+          Mirage Desktop{appVersion ? ` ${appVersion}` : ""}
+        </h2>
         <p className="field-hint block">
           A BitChord-shaped player for the desktop: YouTube Music, SoundCloud and
           local files in one queue, with a DJ that can drive it. MIT licensed.
         </p>
       </section>
+        </div>
+      </div>
     </div>
   );
 }

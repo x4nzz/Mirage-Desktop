@@ -357,6 +357,10 @@ ipcMain.handle("local:import", async (_event, input: unknown) =>
   importPaths(Array.isArray(input) ? input.filter((p): p is string => typeof p === "string") : [])
 );
 
+/* The version in the About row is read from package.json at build time, so it
+   cannot drift the way a hand-written string does. */
+ipcMain.handle("app:version", () => app.getVersion());
+
 ipcMain.handle("engine:info", async () => {
   await ensureBinary().catch(() => "");
   return { version: await binaryVersion() };
