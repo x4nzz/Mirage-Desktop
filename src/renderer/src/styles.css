@@ -1781,6 +1781,25 @@ p {
   margin: 22px 0 10px;
 }
 
+/* A playlist can be five thousand rows, so it gets the same treatment the
+   saved library does: the hero stays put and the list is the only thing that
+   scrolls. The page itself does not scroll, which keeps one scrollbar on
+   screen instead of a nested pair. */
+.view.playlist {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  padding-bottom: 10px;
+}
+
+.pl-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
 .album-row {
   display: flex;
   gap: 16px;

@@ -3,6 +3,7 @@ import type { Track } from "../../../shared/types";
 import { engine } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
+import { VirtualList } from "../components/VirtualList";
 import { formatTotal } from "../lib/format";
 
 /**
@@ -119,10 +120,13 @@ export function Playlist(): JSX.Element {
       ) : tracks.length === 0 ? (
         <p className="field-hint">Nothing in this playlist.</p>
       ) : (
-        <div className="list">
-          {tracks.map((track: Track, index: number) => (
+        <VirtualList
+          className="pl-list"
+          items={tracks}
+          rowHeight={61}
+          keyOf={(track) => `${track.source}:${track.id}`}
+          renderRow={(track, index) => (
             <TrackRow
-              key={`${track.source}:${track.id}`}
               track={track}
               index={index}
               active={s.track?.source === track.source && s.track?.id === track.id}
@@ -131,8 +135,8 @@ export function Playlist(): JSX.Element {
               onPlay={() => void engine.play(track, tracks)}
               onLike={() => engine.toggleLike(track)}
             />
-          ))}
-        </div>
+          )}
+        />
       )}
     </div>
   );
