@@ -162,14 +162,14 @@ export function Home(): JSX.Element {
         </Shelf>
       ) : null}
 
-      <Shelf title="Sources">
+      <Shelf title="Browse">
         <div className="source-grid">
           {(s.sources.length
             ? s.sources
             : [
-                { id: "ytmusic", label: "YouTube Music", ready: true, note: "Ready" },
-                { id: "soundcloud", label: "SoundCloud", ready: true, note: "Ready" },
-                { id: "local", label: "Local files", ready: false, note: "No folder" },
+                { id: "ytmusic", label: "YouTube Music", ready: true, note: "" },
+                { id: "soundcloud", label: "SoundCloud", ready: true, note: "" },
+                { id: "local", label: "Local files", ready: false, note: "" },
               ]
           ).map((source) => (
             <button
@@ -181,9 +181,10 @@ export function Home(): JSX.Element {
                 engine.setView("search");
               }}
             >
-              <span className={`source-dot${source.ready ? " is-live" : ""}`} aria-hidden />
               <span className="source-cell-name">{source.label}</span>
-              <span className="source-cell-note">{source.ready ? source.note : "Not set up"}</span>
+              <span className="source-cell-go" aria-hidden>
+                →
+              </span>
             </button>
           ))}
         </div>

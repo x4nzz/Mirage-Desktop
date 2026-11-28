@@ -3285,6 +3285,24 @@ body {
   white-space: nowrap;
 }
 
+/* the row is a way in, not a status report: an arrow that slides on hover
+   says "this opens something" without a dot, a badge or a note */
+.source-cell-go {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--sub-2);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.source-cell:hover .source-cell-go {
+  opacity: 1;
+  transform: translateX(0);
+}
+
 .source-cell-note {
   font: var(--t-callout);
   color: var(--sub);
