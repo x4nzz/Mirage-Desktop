@@ -151,6 +151,14 @@ interface TrackRowProps {
   onLike?: () => void;
   liked?: boolean;
   compact?: boolean;
+  /**
+   * Hide the heart until the row is hovered or focused.
+   *
+   * The saved list is every row already saved, so a column of filled hearts
+   * is a column that says the same thing ten times. It stays in the DOM and
+   * stays reachable by keyboard - it just stops being decoration.
+   */
+  quietLike?: boolean;
 }
 
 export function TrackRow({
@@ -162,6 +170,7 @@ export function TrackRow({
   onLike,
   liked = false,
   compact = false,
+  quietLike = false,
 }: TrackRowProps): JSX.Element {
   // a track the resolver has given up on stays visible and honest rather than
   // silently vanishing from a playlist the user built
@@ -171,7 +180,7 @@ export function TrackRow({
     <div
       className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}${
         reason ? " is-unavailable" : ""
-      }`}
+      }${quietLike ? " is-quiet-like" : ""}`}
       // one click plays, the way every streaming client does it. The art button
       // below stops propagation so a click on the sleeve is still one play.
       onClick={reason ? undefined : onPlay}

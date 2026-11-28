@@ -282,6 +282,7 @@ export function Library(): JSX.Element {
               active={track?.id === item.id && track?.source === item.source}
               playing={playing}
               liked={engine.isLiked(item)}
+              quietLike={tab === "saved"}
               onPlay={() => void engine.play(item, rows)}
               onLike={() => engine.toggleLike(item)}
             />

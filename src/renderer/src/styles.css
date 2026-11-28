@@ -1250,6 +1250,17 @@ p {
   color: var(--accent-2);
 }
 
+/* The saved list: every row is already saved, so the filled heart is a column
+   of the same fact repeated. It stays focusable and comes back on hover. */
+.track-row.is-quiet-like .track-like.is-liked {
+  opacity: 0;
+}
+
+.track-row.is-quiet-like:hover .track-like.is-liked,
+.track-row.is-quiet-like:focus-within .track-like.is-liked {
+  opacity: 1;
+}
+
 /* playing equaliser */
 .eq {
   display: flex;
