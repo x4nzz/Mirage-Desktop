@@ -62,12 +62,21 @@ export function Settings(): JSX.Element {
   const [connecting, setConnecting] = useState<string | null>(null);
   const [section, setSection] = useState("theme");
   const [appVersion, setAppVersion] = useState("");
+  const [runtime, setRuntime] = useState<{ electron: string; chromium: string; node: string } | null>(
+    null
+  );
   const provider = dj.provider();
 
   useEffect(() => {
     void window.mirage.engine.health().then(setHealth).catch(() => setHealth(null));
     void window.mirage.accounts.list().then(setAccounts).catch(() => setAccounts([]));
-    void window.mirage.appVersion().then(setAppVersion).catch(() => setAppVersion(""));
+    void window.mirage
+      .appInfo()
+      .then((info) => {
+        setAppVersion(info.version);
+        setRuntime({ electron: info.electron, chromium: info.chromium, node: info.node });
+      })
+      .catch(() => setAppVersion(""));
   }, []);
 
   const repairEngine = async (): Promise<void> => {
@@ -982,6 +991,53 @@ export function Settings(): JSX.Element {
           A BitChord-shaped player for the desktop: YouTube Music, SoundCloud and
           local files in one queue, with a DJ that can drive it. MIT licensed.
         </p>
+
+        {runtime && (
+          <dl className="diag about-runtime">
+            <div className="diag-row">
+              <dt>Electron</dt>
+              <dd className="mono">{runtime.electron}</dd>
+            </div>
+            <div className="diag-row">
+              <dt>Chromium</dt>
+              <dd className="mono">{runtime.chromium}</dd>
+            </div>
+            <div className="diag-row">
+              <dt>Node</dt>
+              <dd className="mono">{runtime.node}</dd>
+            </div>
+          </dl>
+        )}
+
+        <div className="about-links">
+          <button
+            className="about-link"
+            type="button"
+            onClick={() => void window.mirage.openUrl("https://github.com/x4nzz/Mirage-Desktop")}
+          >
+            Source
+          </button>
+          <button
+            className="about-link"
+            type="button"
+            onClick={() =>
+              void window.mirage.openUrl("https://github.com/x4nzz/Mirage-Desktop/issues")
+            }
+          >
+            Report a problem
+          </button>
+          <button
+            className="about-link"
+            type="button"
+            onClick={() =>
+              void window.mirage.openUrl(
+                "https://github.com/x4nzz/Mirage-Desktop/blob/main/LICENSE"
+              )
+            }
+          >
+            License
+          </button>
+        </div>
       </section>
         </div>
       </div>

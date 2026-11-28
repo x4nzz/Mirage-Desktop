@@ -97,6 +97,13 @@ declare global {
       importLocalFiles(files: File[]): Promise<LocalLibraryState>;
       engineInfo(): Promise<EngineInfo>;
       appVersion(): Promise<string>;
+      appInfo(): Promise<{
+        version: string;
+        electron: string;
+        chromium: string;
+        node: string;
+      }>;
+      openUrl(url: string): Promise<boolean>;
       minimize(): void;
       maximize(): void;
       close(): void;

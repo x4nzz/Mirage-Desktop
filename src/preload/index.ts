@@ -151,6 +151,9 @@ const api = {
 
   engineInfo: (): Promise<EngineInfo> => ipcRenderer.invoke("engine:info"),
   appVersion: (): Promise<string> => ipcRenderer.invoke("app:version"),
+  appInfo: (): Promise<{ version: string; electron: string; chromium: string; node: string }> =>
+    ipcRenderer.invoke("app:info"),
+  openUrl: (url: string): Promise<boolean> => ipcRenderer.invoke("app:open-url", url),
 
   minimize: (): void => ipcRenderer.send("window:minimize"),
   maximize: (): void => ipcRenderer.send("window:maximize"),

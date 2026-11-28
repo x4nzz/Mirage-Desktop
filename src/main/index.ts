@@ -392,9 +392,29 @@ ipcMain.handle("local:import", async (_event, input: unknown) =>
   importPaths(Array.isArray(input) ? input.filter((p): p is string => typeof p === "string") : [])
 );
 
-/* The version in the About row is read from package.json at build time, so it
-   cannot drift the way a hand-written string does. */
-ipcMain.handle("app:version", () => app.getVersion());
+/* Stamped at build time from package.json (see electron.vite.config.ts).
+   `app.getVersion()` answers with the Electron runtime's version when the app
+   is loaded from a directory with no package.json beside it, so it cannot be
+   the source here. */
+declare const __MIRAGE_VERSION__: string;
+const APP_VERSION = typeof __MIRAGE_VERSION__ === "string" ? __MIRAGE_VERSION__ : app.getVersion();
+
+ipcMain.handle("app:version", () => APP_VERSION);
+
+ipcMain.handle("app:info", () => ({
+  version: APP_VERSION,
+  electron: process.versions.electron,
+  chromium: process.versions.chrome,
+  node: process.versions.node,
+}));
+
+ipcMain.handle("app:open-url", async (_event, url: unknown) => {
+  // Only ever a web page: a file:// or a custom scheme here would hand any
+  // renderer compromise a launcher for local programs.
+  if (typeof url !== "string" || !/^https:\/\//i.test(url)) return false;
+  await shell.openExternal(url);
+  return true;
+});
 
 ipcMain.handle("engine:info", async () => {
   await ensureBinary().catch(() => "");

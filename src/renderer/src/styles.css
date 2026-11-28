@@ -3071,6 +3071,42 @@ p {
   color: #e6b98a;
 }
 
+/* About is a colophon, not a panel: the version, the runtime it is actually
+   running on, and three links out. Everything else on this page is a control;
+   these are the only things that are not. */
+.about-runtime {
+  margin-top: 18px;
+}
+
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.about-link {
+  padding: 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.about-link:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.about-link:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 1px;
+}
+
 .switch {
   position: relative;
   width: 44px;
