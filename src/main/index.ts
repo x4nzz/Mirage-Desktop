@@ -23,6 +23,7 @@ import { followedArtists, playlists, playlistTracks, savedTracks } from "./sourc
 import { isUnplayable } from "./sources/errors";
 import { prefetchStream, radio, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, engineHealth, ensureBinary, forceUpdate, maybeUpdate } from "./ytdlp";
+import { warm as warmInnertube } from "./sources/innertube";
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -394,6 +395,10 @@ void app.whenReady().then(() => {
     .catch((err: Error) =>
       console.warn("[yt-dlp] warmup failed:", err.message)
     );
+
+  // InnerTube's client build is the expensive half of the first search. It is
+  // started after the window has painted so it never competes with startup.
+  setTimeout(warmInnertube, 1_200);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

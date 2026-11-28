@@ -119,6 +119,19 @@ export function reset(): void {
   clientPromise = null;
 }
 
+/**
+ * Build the client before anyone asks for it.
+ *
+ * `Innertube.create` fetches the player script and wires up the signature
+ * decipher, and that setup - not the search itself - is most of the cost of the
+ * first query. Doing it a couple of seconds after the window is up means the
+ * first thing a user types lands on a warm client instead of paying for it
+ * while they watch a spinner.
+ */
+export function warm(): void {
+  void client().catch(() => null);
+}
+
 /* ----------------------------------------------------------
    shapes
    ---------------------------------------------------------- */
