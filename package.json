@@ -1,6 +1,6 @@
 {
   "name": "mirage-desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "BitChord for the desktop. YouTube Music, SoundCloud and local files in one queue, built in Liquid Glass.",
   "main": "./out/main/index.js",
   "author": "x4nzz",
