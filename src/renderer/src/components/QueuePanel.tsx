@@ -55,17 +55,19 @@ export function QueuePanel(): JSX.Element | null {
         <div className="queue-list">
           {queue.map((item, position) => {
             const active = track?.id === item.id && track?.source === item.source;
+            const dead = engine.unavailableReason(item);
             return (
               <div
                 key={`${item.source}:${item.id}:${position}`}
                 className={`queue-item${active ? " is-active" : ""}${
                   position < index ? " is-past" : ""
-                }${dragging === position ? " is-dragging" : ""}${
+                }${dead ? " is-unavailable" : ""}${dragging === position ? " is-dragging" : ""}${
                   over === position && dragging !== position ? " is-drop" : ""
                 }`}
                 role="button"
                 tabIndex={0}
                 draggable
+                title={dead || undefined}
                 onClick={() => void engine.play(item, queue)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {

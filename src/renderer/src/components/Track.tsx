@@ -98,36 +98,45 @@ interface TrackLinkProps {
  * whole difference between a music app and a marketing page.
  */
 export function TrackLink({ track, onPlay, active, playing }: TrackLinkProps): JSX.Element {
+  // Same contract as a row: a track the resolver gave up on stays on the shelf,
+  // dimmed, with the reason in the subtitle. A link that still looks live and
+  // does nothing on click is the worst of the three options.
+  const reason = engine.unavailableReason(track);
+
   return (
     <button
       type="button"
-      className={`link-row${active ? " is-active" : ""}`}
-      onClick={onPlay}
+      className={`link-row${active ? " is-active" : ""}${reason ? " is-unavailable" : ""}`}
+      aria-disabled={reason ? true : undefined}
+      title={reason || undefined}
+      onClick={reason ? undefined : onPlay}
       onContextMenu={(event) => {
         event.preventDefault();
         openTrackMenu(track, event);
       }}
-      onMouseEnter={() => engine.prefetch(track)}
+      onMouseEnter={reason ? undefined : () => engine.prefetch(track)}
     >
       <span className="link-art">
         <Cover track={track} size={40} rounded={5} />
-        <span className="link-art-play">
-          {active && playing ? (
-            <span className="eq" aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
-            </svg>
-          )}
-        </span>
+        {!reason && (
+          <span className="link-art-play">
+            {active && playing ? (
+              <span className="eq" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.5.6 1.3 0 1.8l-9 6.8c-.7.5-1.7 0-1.7-.9V5.2Z" />
+              </svg>
+            )}
+          </span>
+        )}
       </span>
       <span className="link-text">
         <span className="link-title">{track.title}</span>
-        <span className="link-sub">{artistLine(track.artists)}</span>
+        <span className="link-sub">{reason || artistLine(track.artists)}</span>
       </span>
     </button>
   );

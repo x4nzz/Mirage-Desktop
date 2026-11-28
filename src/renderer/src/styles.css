@@ -2406,6 +2406,27 @@ p {
   outline-offset: -1px;
 }
 
+/* A dead entry stays in the queue so the shape of it is not rewritten under
+   the pointer, but it reads as dead: grey art, struck title, no hover fill. */
+.queue-item.is-unavailable {
+  opacity: 0.42;
+}
+
+.queue-item.is-unavailable:hover {
+  background: transparent;
+}
+
+.queue-item.is-unavailable .queue-title {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.28);
+  text-decoration-thickness: 1px;
+}
+
+.queue-item.is-unavailable .cover,
+.queue-item.is-unavailable img {
+  filter: grayscale(1);
+}
+
 .queue-text {
   display: flex;
   flex-direction: column;
@@ -4123,6 +4144,31 @@ body {
 
 .link-row.is-active .link-title {
   color: rgb(var(--accent-rgb));
+}
+
+/* Mirrors the row: dim, no hover fill, no play affordance, reason in the
+   subtitle. The menu still opens so the track can be removed from a list. */
+.link-row.is-unavailable {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.link-row.is-unavailable:hover {
+  background: transparent;
+}
+
+.link-row.is-unavailable .link-art {
+  filter: grayscale(1);
+}
+
+.link-row.is-unavailable .link-title {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.28);
+  text-decoration-thickness: 1px;
+}
+
+.link-row.is-unavailable .link-sub {
+  color: var(--text-dim);
 }
 
 .link-art {
