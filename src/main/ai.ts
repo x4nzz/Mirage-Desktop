@@ -132,14 +132,16 @@ export async function chat(request: ChatRequest): Promise<ChatReply> {
     }
 
     if (!response.ok) {
-      // A 404 is almost always a wrong base URL rather than a wrong key, and
-      // "Provider responded 404" tells the user nothing. Name the route that
-      // was actually hit so the fix is visible.
+      // Google wraps its errors in a one-element array, so `payload.error` is
+      // undefined and the useful sentence would be thrown away. Unwrapping it
+      // first is what turns "Provider responded 400" into "Missing or invalid
+      // Authorization header."
+      const nested = Array.isArray(payload) ? (payload[0] as RawReply) : payload;
       const detail =
-        payload.error?.message ||
+        nested?.error?.message ||
         (response.status === 404
           ? `No endpoint at ${new URL(endpoint(request.baseUrl)).pathname}. Check the base URL.`
-          : `Provider responded ${response.status}`);
+          : `Provider responded ${response.status}: ${text.slice(0, 160)}`);
       throw new Error(detail);
     }
 
@@ -193,12 +195,16 @@ export async function listModels(request: ModelsRequest): Promise<string[]> {
   const timer = setTimeout(() => controller.abort(), 12_000);
 
   try {
-    const response = await fetch(`${baseUrlRoot(request.baseUrl)}/models`, {
+    const url = modelsUrl(request.baseUrl, request.apiKey);
+    if (!url) return [];
+
+    const response = await fetch(url.href, {
       method: "GET",
       signal: controller.signal,
       headers: {
         "User-Agent": USER_AGENT,
-        ...authHeaders(request.apiKey),
+        // Google takes the key in the query string; sending it twice is a 400
+        ...(url.searchParams.has("key") ? {} : authHeaders(request.apiKey)),
       },
     });
 
@@ -224,7 +230,19 @@ export async function listModels(request: ModelsRequest): Promise<string[]> {
         ids.push(row);
         continue;
       }
-      const record = row as { id?: string; name?: string; model?: string };
+      const record = row as {
+        id?: string;
+        name?: string;
+        model?: string;
+        supportedGenerationMethods?: string[];
+      };
+      // the native Gemini catalogue lists chat and embedding models together
+      if (
+        Array.isArray(record.supportedGenerationMethods) &&
+        !record.supportedGenerationMethods.includes("generateContent")
+      ) {
+        continue;
+      }
       const id = record.id || record.name || record.model;
       if (id) ids.push(id.replace(/^models\//, ""));
     }
@@ -243,6 +261,33 @@ function baseUrlRoot(baseUrl: string): string {
     .replace(/\/+$/, "")
     .replace(/\/chat\/completions$/, "")
     .replace(/\/completions$/, "");
+}
+
+/**
+ * Where a provider publishes its catalogue.
+ *
+ * Google is the exception. Its OpenAI-compatible layer implements
+ * `/chat/completions` and does *not* implement `/models` - that route answers
+ * 404 for every key, valid or not, which is the "Provider responded 404" a
+ * pasted AI Studio key used to produce. The native catalogue lives at
+ * `/v1beta/models` with the key as a query parameter, and it is the only place
+ * the real list exists.
+ */
+function modelsUrl(baseUrl: string, apiKey: string): URL | null {
+  const root = baseUrlRoot(baseUrl);
+
+  if (/generativelanguage\.googleapis\.com/i.test(root)) {
+    const url = new URL("https://generativelanguage.googleapis.com/v1beta/models");
+    const key = apiKey.trim();
+    if (key) url.searchParams.set("key", key);
+    return url;
+  }
+
+  try {
+    return new URL(`${root}/models`);
+  } catch {
+    return null;
+  }
 }
 
 /* ----------------------------------------------------------
