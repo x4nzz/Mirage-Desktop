@@ -130,6 +130,8 @@ export interface EngineHealth {
   path: string;
   jsRuntime: string;
   innertube: { ok: boolean; failures: number; backoffMs: number };
+  /** the Netscape jar shared by yt-dlp and the account windows */
+  cookies: { present: boolean; youtube: boolean; ageDays: number; entries: number };
 }
 
 /** what the source registry hands the renderer */

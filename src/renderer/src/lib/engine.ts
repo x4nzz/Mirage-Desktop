@@ -26,7 +26,7 @@ export interface Config {
   /** equal-power crossfade length, seconds. 0 is off. */
   crossfade: number;
   /** per-track loudness trim measured from the live signal */
-  normalize: boolean;
+  normalize: NormalizeMode;
   /** 10 band gains in dB, matching lib/audio.ts EQ_BANDS */
   eq: number[];
   /** output device id; empty means the system default */
@@ -149,7 +149,7 @@ const DEFAULT_CONFIG: Config = {
   volume: 0.85,
   muted: false,
   crossfade: 4,
-  normalize: true,
+  normalize: "gentle",
   eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   outputDevice: "",
   panel: false,
@@ -180,7 +180,7 @@ function sameTrack(a: Track | null, b: Track | null): boolean {
   return !!a && !!b && a.id === b.id && a.source === b.source;
 }
 
-import { audioGraph } from "./audio";
+import { audioGraph, type NormalizeMode } from "./audio";
 
 class MirageEngine {
   private state: MirageState;
@@ -202,6 +202,11 @@ class MirageEngine {
 
   constructor() {
     const config = { ...DEFAULT_CONFIG, ...readJson<Partial<Config>>(CONFIG_KEY, {}) };
+    // configs written before loudness gained a strength stored a boolean
+    const legacyNormalize = config.normalize as unknown;
+    if (typeof legacyNormalize === "boolean") {
+      config.normalize = legacyNormalize ? "gentle" : "off";
+    }
     const recent = readJson<Track[]>(RECENT_KEY, []).slice(0, MAX_RECENT);
     const liked = readJson<Track[]>(LIKED_KEY, []);
 
@@ -950,9 +955,9 @@ class MirageEngine {
     this.persistConfig();
   }
 
-  setNormalize(enabled: boolean): void {
-    audioGraph.setNormalize(enabled);
-    this.set({ config: { ...this.state.config, normalize: enabled } });
+  setNormalize(mode: NormalizeMode): void {
+    audioGraph.setNormalize(mode);
+    this.set({ config: { ...this.state.config, normalize: mode } });
     this.persistConfig();
   }
 

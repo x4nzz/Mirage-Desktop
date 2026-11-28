@@ -2649,6 +2649,63 @@ p {
   gap: 24px;
 }
 
+/* A control that needs a row of its own under its label: the hint gets a
+   measure, the chips get the full width beneath it. */
+.row-field.row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.row-field.row-stack .eq-profiles {
+  margin: 0;
+}
+
+.row-field.row-stack .field-hint {
+  max-width: 62ch;
+}
+
+/* Diagnostics read as a table, not as sentences: a fixed label column, a
+   monospace value, and one line per fact. */
+.diag {
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--hairline);
+  display: grid;
+  gap: 6px;
+  max-width: 520px;
+}
+
+.diag-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.diag-row dt {
+  font-size: 11.5px;
+  color: var(--sub-2);
+}
+
+.diag-row dd {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diag-row dd.mono {
+  font-family: var(--mono, ui-monospace, "Cascadia Mono", monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.diag-row dd.is-warn {
+  color: #e6b98a;
+}
+
 .switch {
   position: relative;
   width: 44px;

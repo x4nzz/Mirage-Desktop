@@ -25,9 +25,35 @@ const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 /** Where the loudness measurement aims. -14 LUFS is the streaming convention. */
 const TARGET_RMS = 0.125;
 
-/** Never lift a quiet track by more than this - it amplifies the noise floor. */
-const MAX_BOOST_DB = 12;
-const MAX_CUT_DB = -12;
+/**
+ * How hard loudness matching is allowed to work.
+ *
+ * A single measurement taken over the first two seconds of a track is wrong
+ * the moment the track has a quiet intro or a loud chorus, and it is wrong
+ * again forty seconds later when the arrangement changes. These modes keep a
+ * rolling window instead: the level is re-estimated four times a second from
+ * the last several seconds of signal, and the correction is written through a
+ * one-pole so a quiet bridge does not pump the gain.
+ *
+ * `gentle` is the default - a long window and a 6 dB clamp, which lifts a
+ * quiet master without ever sounding like the volume knob moved. `tight`
+ * shortens the window and opens the clamp to 9 dB for playlists that jump
+ * between a 2011 master and a SoundCloud rip.
+ */
+const NORMALIZE_MODES = {
+  off: { clampDb: 0, windowMs: 0, tau: 0.4 },
+  gentle: { clampDb: 6, windowMs: 12000, tau: 2.4 },
+  tight: { clampDb: 9, windowMs: 6000, tau: 0.9 },
+} as const;
+
+export type NormalizeMode = keyof typeof NORMALIZE_MODES;
+
+/** One metering tick. 40 ms keeps a window's worth of samples cheap to sort. */
+const METER_TICK_MS = 40;
+/** Re-estimate the level this often; faster than this is chasing transients. */
+const METER_SETTLE_TICKS = 12;
+/** Below this a window is silence, not quiet audio, and must not be counted. */
+const SILENCE_FLOOR = 0.0005;
 
 export type CrossfadeCurve = "equal-power" | "linear";
 
@@ -35,7 +61,7 @@ export interface AudioGraphConfig {
   volume: number;
   muted: boolean;
   crossfadeSeconds: number;
-  normalize: boolean;
+  normalize: NormalizeMode;
   eqGains: number[];
 }
 
@@ -139,6 +165,10 @@ function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function rms(buffer: Float32Array): number {
   let sum = 0;
   for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
@@ -160,12 +190,15 @@ export class AudioGraph {
     volume: 0.85,
     muted: false,
     crossfadeSeconds: 0,
-    normalize: true,
+    normalize: "gentle",
     eqGains: new Array(EQ_BANDS.length).fill(0),
   };
 
   private fadeTimer: number | null = null;
   private normaliseTimer: number | null = null;
+  /** Rolling window of per-tick RMS, capped to the active mode's window. */
+  private levels: number[] = [];
+  private meteredTicks = 0;
   private pendingNext: Source | null = null;
 
   /* ----------------------------------------------------------
@@ -374,54 +407,72 @@ export class AudioGraph {
      ---------------------------------------------------------- */
 
   /**
-   * Sample the live signal for the first couple of seconds and trim the
-   * track to the target. Reading the graph is the only measurement that
-   * works identically for a local FLAC and a SoundCloud transcode, because
-   * neither ships a number we can trust.
+   * Meter the live signal on a rolling window and trim the track toward the
+   * target.
+   *
+   * Reading the graph is the only measurement that works identically for a
+   * local FLAC and a SoundCloud transcode, because neither ships a number we
+   * can trust. The window is re-read four times a second and the 80th
+   * percentile of the last several seconds is the estimate - not the mean,
+   * because a quiet intro must not drag the whole track up, and not the peak,
+   * because one snare must not drag it down. The correction is written through
+   * a one-pole, so a quiet bridge does not pump the gain.
    */
   private startNormalisation(): void {
+    this.stopNormalisation();
+    this.levels = [];
+    this.meteredTicks = 0;
+
+    const mode = NORMALIZE_MODES[this.config.normalize];
+    if (mode.clampDb <= 0 || !this.analyser || !this.normalise) return;
+
+    const capacity = Math.max(1, Math.round(mode.windowMs / METER_TICK_MS));
+
+    this.normaliseTimer = window.setInterval(() => {
+      if (!this.analyser || !this.probe || !this.normalise || !this.context) return;
+
+      this.analyser.getFloatTimeDomainData(this.probe);
+      const level = rms(this.probe);
+      if (level > SILENCE_FLOOR) {
+        this.levels.push(level);
+        if (this.levels.length > capacity) this.levels.shift();
+      }
+
+      // a window with two ticks in it is not an estimate yet
+      this.meteredTicks += 1;
+      if (this.meteredTicks % METER_SETTLE_TICKS !== 0) return;
+      if (this.levels.length < 8) return;
+
+      const sorted = [...this.levels].sort((a, b) => a - b);
+      const measured = sorted[Math.floor(sorted.length * 0.8)];
+      const ratio = TARGET_RMS / Math.max(measured, SILENCE_FLOOR);
+      const db = clamp(20 * Math.log10(ratio), -mode.clampDb, mode.clampDb);
+
+      this.normalise.gain.setTargetAtTime(dbToGain(db), this.context.currentTime, mode.tau);
+    }, METER_TICK_MS);
+  }
+
+  private stopNormalisation(): void {
     if (this.normaliseTimer !== null) {
       window.clearInterval(this.normaliseTimer);
       this.normaliseTimer = null;
     }
-    if (!this.config.normalize || !this.analyser || !this.normalise) return;
-
-    const samples: number[] = [];
-    const started = performance.now();
-
-    this.normaliseTimer = window.setInterval(() => {
-      if (!this.analyser || !this.probe || !this.normalise) return;
-      this.analyser.getFloatTimeDomainData(this.probe);
-      const level = rms(this.probe);
-      if (level > 0.0005) samples.push(level);
-
-      const elapsed = performance.now() - started;
-      if (elapsed < 2600 && samples.length < 120) return;
-
-      window.clearInterval(this.normaliseTimer!);
-      this.normaliseTimer = null;
-      if (!samples.length) return;
-
-      samples.sort((a, b) => a - b);
-      // the 80th percentile, not the mean: a quiet intro should not drag the
-      // whole track up
-      const measured = samples[Math.floor(samples.length * 0.8)];
-      const ratio = TARGET_RMS / Math.max(measured, 0.0005);
-      const db = Math.max(MAX_CUT_DB, Math.min(MAX_BOOST_DB, 20 * Math.log10(ratio)));
-
-      this.normalise.gain.setTargetAtTime(
-        dbToGain(db),
-        this.context!.currentTime,
-        0.35
-      );
-    }, 40);
   }
 
-  setNormalize(enabled: boolean): void {
-    this.config.normalize = enabled;
-    if (!enabled && this.normalise) {
-      this.normalise.gain.setTargetAtTime(1, this.context!.currentTime, 0.1);
+  setNormalize(mode: NormalizeMode): void {
+    this.config.normalize = mode;
+    if (!this.normalise || !this.context) return;
+
+    if (NORMALIZE_MODES[mode].clampDb <= 0) {
+      this.stopNormalisation();
+      this.levels = [];
+      this.normalise.gain.setTargetAtTime(1, this.context.currentTime, 0.15);
+      return;
     }
+
+    // a mode change mid-track restarts the window rather than keeping a
+    // measurement taken under the other mode's clamp
+    this.startNormalisation();
   }
 
   /* ----------------------------------------------------------
@@ -549,7 +600,8 @@ export class AudioGraph {
 
   dispose(): void {
     if (this.fadeTimer !== null) window.clearTimeout(this.fadeTimer);
-    if (this.normaliseTimer !== null) window.clearInterval(this.normaliseTimer);
+    this.stopNormalisation();
+    this.levels = [];
     this.decks?.forEach((deck) => deck.dispose());
     void this.context?.close();
     this.context = null;

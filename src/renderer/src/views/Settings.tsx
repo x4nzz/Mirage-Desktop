@@ -4,6 +4,7 @@ import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
 import { dj } from "../lib/dj";
 import { EQ_PROFILES, matchProfile } from "../lib/eq";
+import type { NormalizeMode } from "../lib/audio";
 import { rpc } from "../lib/rpc";
 import { THEMES } from "../lib/themes";
 import { useDj } from "../lib/useDj";
@@ -20,6 +21,12 @@ const BACKDROPS: { id: Backdrop; label: string; hint: string }[] = [
   { id: "dim", label: "Album art, dimmed", hint: "Same art, dropped back for reading." },
   { id: "solid", label: "Solid", hint: "Near-black. No art at all." },
   { id: "glass", label: "Frosted", hint: "A frosted panel instead of the bed." },
+];
+
+const NORMALIZE_CHOICES: { id: NormalizeMode; label: string; note: string }[] = [
+  { id: "off", label: "Off", note: "Leave every track at its own level." },
+  { id: "gentle", label: "Gentle", note: "±6 dB over a 12 second window." },
+  { id: "tight", label: "Tight", note: "±9 dB over a 6 second window." },
 ];
 
 function megabytes(bytes: number): string {
@@ -191,38 +198,66 @@ export function Settings(): JSX.Element {
           </div>
         ))}
 
-        <div className="row-field">
-          <div>
-            <span className="field-label">Stream engine</span>
-            <span className="field-hint block">
-              {repairing
-                ? "Replacing the binary…"
-                : health
-                  ? `yt-dlp ${health.version}${
-                      health.ageDays >= 0 ? ` · ${health.ageDays} days old` : ""
-                    }. Refreshes itself every five days.`
-                  : "Checking…"}
-            </span>
-            <span className="field-hint block">
-              {health
-                ? health.innertube?.ok
-                  ? `InnerTube live, JS runtime ${health.jsRuntime || "system"}.`
-                  : health.innertube
-                    ? `InnerTube paused ${Math.ceil(
-                        health.innertube.backoffMs / 60000
-                      )} min, resolving through yt-dlp.`
-                    : ""
-                : ""}
-            </span>
+        <div className="row-field row-stack">
+          <div className="row-field">
+            <div>
+              <span className="field-label">Stream engine</span>
+              <span className="field-hint block">
+                {repairing
+                  ? "Replacing the binary…"
+                  : health
+                    ? `yt-dlp ${health.version}. Refreshes itself every five days.`
+                    : "Checking…"}
+              </span>
+            </div>
+            <button
+              className="pill"
+              type="button"
+              disabled={repairing}
+              onClick={() => void repairEngine()}
+            >
+              {repairing ? "Working" : "Repair"}
+            </button>
           </div>
-          <button
-            className="pill"
-            type="button"
-            disabled={repairing}
-            onClick={() => void repairEngine()}
-          >
-            {repairing ? "Working" : "Repair"}
-          </button>
+
+          <dl className="diag">
+            <div className="diag-row">
+              <dt>Binary</dt>
+              <dd className="mono">
+                {health
+                  ? health.ageDays >= 0
+                    ? `${health.ageDays} days old`
+                    : "missing"
+                  : "—"}
+              </dd>
+            </div>
+            <div className="diag-row">
+              <dt>JS runtime</dt>
+              <dd className="mono">{health?.jsRuntime || "—"}</dd>
+            </div>
+            <div className="diag-row">
+              <dt>InnerTube</dt>
+              <dd className={health && !health.innertube?.ok ? "is-warn" : undefined}>
+                {health
+                  ? health.innertube?.ok
+                    ? "live"
+                    : `paused ${Math.ceil((health.innertube?.backoffMs ?? 0) / 60000)} min`
+                  : "—"}
+              </dd>
+            </div>
+            <div className="diag-row">
+              <dt>Cookies</dt>
+              <dd className={health && !health.cookies?.youtube ? "is-warn" : undefined}>
+                {health
+                  ? health.cookies?.youtube
+                    ? `signed in · ${health.cookies.ageDays} days old`
+                    : health.cookies?.present
+                      ? "jar present, no YouTube session"
+                      : "none"
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
         </div>
 
         <div className="row-field">
@@ -542,22 +577,32 @@ export function Settings(): JSX.Element {
           />
         </div>
 
-        <div className="row-field">
+        <div className="row-field row-stack">
           <div>
             <span className="field-label">Loudness matching</span>
             <span className="field-hint block">
-              Trim each track to the same level on the way in.
+              Trim each track toward the same level as it plays. Gentle holds
+              the correction to 6 dB over a long window; Tight opens it to
+              9 dB and reacts faster for playlists that jump between masters.
             </span>
           </div>
-          <button
-            className={`switch${config.normalize ? " is-on" : ""}`}
-            type="button"
-            role="switch"
-            aria-checked={config.normalize}
-            onClick={() => engine.setNormalize(!config.normalize)}
-          >
-            <span className="switch-knob" />
-          </button>
+          <div className="eq-profiles" role="group" aria-label="Loudness matching">
+            {NORMALIZE_CHOICES.map((choice) => {
+              const active = config.normalize === choice.id;
+              return (
+                <button
+                  key={choice.id}
+                  type="button"
+                  className={`eq-profile${active ? " is-active" : ""}`}
+                  aria-pressed={active}
+                  title={choice.note}
+                  onClick={() => engine.setNormalize(choice.id)}
+                >
+                  {choice.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="row-field">

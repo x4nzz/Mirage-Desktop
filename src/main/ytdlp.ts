@@ -540,6 +540,7 @@ export async function engineHealth(): Promise<{
   path: string;
   jsRuntime: string;
   innertube: { ok: boolean; failures: number; backoffMs: number };
+  cookies: { present: boolean; youtube: boolean; ageDays: number; entries: number };
 }> {
   const version = await binaryVersion();
   let ageDays = 0;
@@ -558,6 +559,7 @@ export async function engineHealth(): Promise<{
     path: binaryPath,
     jsRuntime: runtimeStatus(),
     innertube: innertubeStatus(),
+    cookies: await cookieStatus(),
   };
 }
 
@@ -579,6 +581,35 @@ export async function hasCookies(): Promise<boolean> {
     return raw.length > 64;
   } catch {
     return false;
+  }
+}
+
+/**
+ * What the cookie jar actually contains.
+ *
+ * A jar that exists is not a jar that works: a signed-out jar is written the
+ * moment a login window closes, and the two cookies that carry a YouTube
+ * session are `SID` and `SAPISID`. `ageDays` matters too - a session cookie
+ * Google has rotated away looks identical to a fresh one until a request 403s.
+ */
+export async function cookieStatus(): Promise<{
+  present: boolean;
+  youtube: boolean;
+  ageDays: number;
+  entries: number;
+}> {
+  try {
+    const path = cookiePath();
+    const [raw, info] = await Promise.all([readFile(path, "utf8"), stat(path)]);
+    const entries = raw.split("\n").filter((line) => line && !line.startsWith("#")).length;
+    return {
+      present: raw.length > 64,
+      youtube: /\tSID\t/.test(raw) || /\tSAPISID\t/.test(raw),
+      ageDays: Math.floor((Date.now() - info.mtimeMs) / (24 * 60 * 60 * 1000)),
+      entries,
+    };
+  } catch {
+    return { present: false, youtube: false, ageDays: -1, entries: 0 };
   }
 }
 
