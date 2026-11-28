@@ -26,6 +26,10 @@ Liquid Glass.
 
 <p align="center">
   <img src="screenshots/artist.png" width="49%" alt="Artist page" />
+  <img src="screenshots/playlist.png" width="49%" alt="Playlist page" />
+</p>
+
+<p align="center">
   <img src="screenshots/dj.png" width="49%" alt="Mirage DJ" />
 </p>
 
@@ -82,6 +86,11 @@ Liquid Glass.
   never quietly replaced with a different recording.
 - **Artist pages.** A portrait hero, follower count, the discography as a row
   and the top songs under it. Portraits come from Deezer, matched by name.
+- **Playlists are pages.** A cover, the title, the count and the running time,
+  Play and Shuffle, the tracks underneath - from any of the three accounts.
+  The page paints from what Library already knew before the fetch starts, and a
+  playlist that cannot be read says why and offers one retry instead of a row
+  that stops spinning.
 - **One search bar.** YouTube Music by default, with a filter for SoundCloud and
   local files. The top result is the artist when the query looks like one, and
   the songs follow underneath. A repeated query is answered from memory for ten
