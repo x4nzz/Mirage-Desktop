@@ -24,6 +24,11 @@ Liquid Glass.
   <img src="screenshots/library.png" width="49%" alt="Library" />
 </p>
 
+<p align="center">
+  <img src="screenshots/artist.png" width="49%" alt="Artist page" />
+  <img src="screenshots/dj.png" width="49%" alt="Mirage DJ" />
+</p>
+
 ## What it does
 
 - **Four sources, one queue.** YouTube Music through InnerTube in-process, with

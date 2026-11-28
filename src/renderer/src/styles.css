@@ -1714,7 +1714,6 @@ p {
   gap: 16px;
   overflow-x: auto;
   padding-bottom: 6px;
-  scrollbar-width: thin;
 }
 
 .album-card {
@@ -1750,12 +1749,22 @@ p {
 }
 
 .album-title {
+  /* Two lines, then an ellipsis. A single clamped line cut "Vulnicura Strings
+     (The Acoustic Version)" down to "Vulnicura Strings (The Acousti", and a
+     nowrap line inside a flex card painted straight across the next card
+     because an inline box ignores overflow. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 520;
+  line-height: 1.34;
+  /* Reserve the second line even when a title only needs one, so the year
+     under every card sits on the same baseline across the row. */
+  min-height: 2.68em;
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .album-meta {
@@ -3680,7 +3689,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  scrollbar-width: thin;
 }
 
 .dj-log::-webkit-scrollbar {
