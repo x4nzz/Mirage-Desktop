@@ -7,3 +7,4 @@ dist-electron/
 .DS_Store
 Thumbs.db
 release/
+build/icons/_render-*.html

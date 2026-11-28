@@ -66,7 +66,7 @@ export async function search(query: string, limit = 24): Promise<Track[]> {
       "--dump-single-json",
       "--skip-download",
     ],
-    { timeoutMs: 40_000 }
+    { timeoutMs: 25_000, youtube: true }
   );
 
   const payload = JSON.parse(out) as { entries?: FlatEntry[] };
@@ -98,12 +98,12 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
   const out = await runYtDlp(
     [
       "-f",
-      "bestaudio[acodec=opus]/bestaudio/best",
+      "251/140/bestaudio[acodec=opus]/bestaudio/best",
       "-g",
       "--no-playlist",
       track.url,
     ],
-    { timeoutMs: 45_000 }
+    { timeoutMs: 25_000, youtube: true }
   );
 
   const url = out

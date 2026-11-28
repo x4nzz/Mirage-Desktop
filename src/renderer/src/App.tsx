@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { engine } from "./lib/engine";
+import { applyTheme } from "./lib/themes";
 import { useMirage } from "./lib/useMirage";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
@@ -7,6 +8,8 @@ import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { NowPlaying } from "./components/NowPlaying";
 import { Palette } from "./components/Palette";
+import { DjOrb } from "./components/DjOrb";
+import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
 import { Search } from "./views/Search";
 import { Library } from "./views/Library";
@@ -26,9 +29,10 @@ function isTyping(target: EventTarget | null): boolean {
 export function App(): JSX.Element {
   const s = useMirage();
 
-  /* accent + config -> css custom properties on :root */
+  /* theme + accent + config -> css custom properties on :root */
   useEffect(() => {
     const root = document.documentElement;
+    applyTheme(s.config.theme);
     root.style.setProperty("--accent", s.accent.primary);
     root.style.setProperty("--accent-rgb", s.accent.primaryRgb);
     root.style.setProperty("--accent-2", s.accent.secondary);
@@ -43,9 +47,10 @@ export function App(): JSX.Element {
 
   /* the art bed behind everything */
   useEffect(() => {
+    const art = s.track?.artFull || s.track?.artHi || s.track?.artUrl;
     document.documentElement.style.setProperty(
       "--art",
-      s.track ? `url("${s.track.artUrl}")` : "none"
+      art ? `url("${art}")` : "none"
     );
   }, [s.track]);
 
@@ -58,9 +63,16 @@ export function App(): JSX.Element {
         return;
       }
 
+      if (event.ctrlKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        dj.toggleOpen();
+        return;
+      }
+
       if (event.key === "Escape") {
         const state = engine.getSnapshot();
-        if (state.paletteOpen) engine.setPalette(false);
+        if (dj.getSnapshot().open) dj.setOpen(false);
+        else if (state.paletteOpen) engine.setPalette(false);
         else if (state.nowPlayingOpen) engine.setNowPlaying(false);
         return;
       }
@@ -132,6 +144,7 @@ export function App(): JSX.Element {
 
       <NowPlaying />
       <Palette />
+      <DjOrb />
 
       {s.error && (
         <div className="toast" role="status">

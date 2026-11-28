@@ -5,21 +5,28 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { SourceId, Track } from "../shared/types";
-import { resolveArtwork, resolveArtworkBatch } from "./artwork";
+import { artCacheSize, clearArtCache, serveArt } from "./artcache";
+import { chat, speak, voices, type ChatRequest, type SpeakRequest } from "./ai";
+import { resolveArtwork, resolveArtworkBatch, type ArtSize } from "./artwork";
 import { lyrics } from "./lyrics";
 import { clearLibrary, pathFor, scanFolder, state as localState } from "./sources/local";
-import { resolveStream, search, sourceInfo } from "./sources";
+import { prefetchStream, resolveStream, search, sourceInfo } from "./sources";
 import { binaryVersion, ensureBinary } from "./ytdlp";
 
 let mainWindow: BrowserWindow | null = null;
+
+function asSize(value: unknown): ArtSize {
+  return value === "thumb" || value === "grid" || value === "full" ? value : "full";
+}
 
 /**
  * Two private schemes, both of them allow-lists rather than file servers:
  *
  *   mirage://local/<id>   an audio file the library indexed
  *   mirage://cover/<id>   a cover extracted from that file
+ *   mirage://art/<hash>   a catalogue cover downloaded by the resolver
  *
- * Neither accepts a path. The renderer asks for an id it was handed, and
+ * None accepts a path. The renderer asks for an id it was handed, and
  * the main process maps that id back to a path it chose. A guessed id is a
  * 404, which is the point.
  */
@@ -99,6 +106,10 @@ async function handleMirage(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const name = decodeURIComponent(url.pathname.replace(/^\//, ""));
 
+  if (url.hostname === "art") {
+    return serveArt(name, request.headers.get("Range"));
+  }
+
   if (url.hostname === "cover") {
     // covers are written by us as <20 hex>.jpg|png - nothing else is served
     if (!/^[a-f0-9]{20}\.(jpg|png)$/.test(name)) {
@@ -177,17 +188,34 @@ ipcMain.handle("search", async (_event, query: unknown, limit: unknown, source: 
 
 ipcMain.handle("stream", async (_event, track: Track) => resolveStream(track));
 
+ipcMain.handle("stream:prefetch", async (_event, track: Track) => {
+  if (!track?.id) return false;
+  return prefetchStream(track);
+});
+
 ipcMain.handle("lyrics", async (_event, title: unknown, artist: unknown, durationMs: unknown) =>
   lyrics(String(title ?? ""), String(artist ?? ""), Number(durationMs) || 0)
 );
 
 ipcMain.handle("sources", () => sourceInfo());
 
-ipcMain.handle("artwork", async (_event, track: Track) => resolveArtwork(track));
-
-ipcMain.handle("artwork:batch", async (_event, tracks: Track[]) =>
-  resolveArtworkBatch(Array.isArray(tracks) ? tracks.slice(0, 40) : [])
+ipcMain.handle("artwork", async (_event, track: Track, size: unknown) =>
+  resolveArtwork(track, asSize(size))
 );
+
+ipcMain.handle("artwork:batch", async (_event, tracks: Track[], size: unknown) =>
+  resolveArtworkBatch(Array.isArray(tracks) ? tracks.slice(0, 40) : [], asSize(size))
+);
+
+ipcMain.handle("art:stats", () => artCacheSize());
+ipcMain.handle("art:clear", async () => {
+  await clearArtCache();
+  return artCacheSize();
+});
+
+ipcMain.handle("ai:chat", async (_event, request: ChatRequest) => chat(request));
+ipcMain.handle("ai:speak", async (_event, request: SpeakRequest) => speak(request));
+ipcMain.handle("ai:voices", async (_event, apiKey: unknown) => voices(String(apiKey ?? "")));
 
 ipcMain.handle("local:pick", async () => {
   const target = mainWindow;

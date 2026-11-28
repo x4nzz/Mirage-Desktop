@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ground" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1e1e28"/>
+      <stop offset="0.52" stop-color="#0e0e14"/>
+      <stop offset="1" stop-color="#07070a"/>
+    </linearGradient>
+
+    <radialGradient id="bloom" cx="512" cy="500" r="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff2f8a" stop-opacity="0.30"/>
+      <stop offset="0.45" stop-color="#a24bff" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#5cc8ff" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="ink" x1="408" y1="672" x2="628" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffa94d"/>
+      <stop offset="0.28" stop-color="#ff4d7a"/>
+      <stop offset="0.6" stop-color="#ff3d92"/>
+      <stop offset="0.86" stop-color="#a45cff"/>
+      <stop offset="1" stop-color="#5cc8ff"/>
+    </linearGradient>
+
+    <linearGradient id="toplight" x1="512" y1="0" x2="512" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="fade" x1="512" y1="732" x2="512" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.34" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="reflect">
+      <rect x="0" y="732" width="1024" height="292" fill="url(#fade)"/>
+    </mask>
+
+    <!-- heat: the reflection is displaced by noise, which is what a mirage is -->
+    <filter id="heat" x="-25%" y="-25%" width="150%" height="150%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0035 0.02" numOctaves="2" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="26" xChannelSelector="R" yChannelSelector="G"/>
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="url(#ground)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#bloom)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#toplight)"/>
+
+  <!-- a play glyph held above a horizon: the shape every music player needs,
+       and the thing the ground then gives back, wrong -->
+  <path d="M420 376 L624 524 L420 672 Z"
+        fill="url(#ink)" stroke="url(#ink)" stroke-width="48"
+        stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- horizon -->
+  <rect x="236" y="726" width="552" height="4" rx="2" fill="#ffffff" opacity="0.22"/>
+
+  <!-- the same glyph, mirrored through the ground, squashed like a reflection
+       on water and shaken by the heat. the mask sits outside the flip so it
+       measures against the page. -->
+  <g mask="url(#reflect)">
+    <g filter="url(#heat)" transform="matrix(1 0 0 -0.62 0 1163)">
+      <path d="M420 376 L624 524 L420 672 Z"
+            fill="url(#ink)" stroke="url(#ink)" stroke-width="48"
+            stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

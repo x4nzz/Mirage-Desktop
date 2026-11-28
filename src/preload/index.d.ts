@@ -1,10 +1,16 @@
 import type {
+  ArtCacheStats,
+  ArtSize,
+  ChatReply,
+  ChatRequest,
   EngineInfo,
   LocalLibraryState,
   LyricsResult,
   SourceInfo,
+  SpeakRequest,
   StreamResult,
   Track,
+  Voice,
 } from "../shared/types";
 
 /**
@@ -18,9 +24,17 @@ declare global {
       search(query: string, limit?: number, source?: string): Promise<Track[]>;
       sources(): Promise<SourceInfo[]>;
       stream(track: Track): Promise<StreamResult>;
+      prefetch(track: Track): Promise<boolean>;
       lyrics(title: string, artist: string, durationMs: number): Promise<LyricsResult>;
-      artwork(track: Track): Promise<string | null>;
-      artworkBatch(tracks: Track[]): Promise<Record<string, string>>;
+      artwork(track: Track, size?: ArtSize): Promise<string | null>;
+      artworkBatch(tracks: Track[], size?: ArtSize): Promise<Record<string, string>>;
+      artStats(): Promise<ArtCacheStats>;
+      clearArt(): Promise<ArtCacheStats>;
+      ai: {
+        chat(request: ChatRequest): Promise<ChatReply>;
+        speak(request: SpeakRequest): Promise<{ audio: string; mime: string }>;
+        voices(apiKey: string): Promise<Voice[]>;
+      };
       pickLocalFolder(): Promise<LocalLibraryState>;
       localState(): Promise<LocalLibraryState>;
       clearLocalLibrary(): Promise<LocalLibraryState>;

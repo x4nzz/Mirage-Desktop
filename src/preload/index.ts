@@ -1,11 +1,17 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
+  ArtCacheStats,
+  ArtSize,
+  ChatReply,
+  ChatRequest,
   EngineInfo,
   LocalLibraryState,
   LyricsResult,
   SourceInfo,
+  SpeakRequest,
   StreamResult,
   Track,
+  Voice,
 } from "../shared/types";
 
 /**
@@ -21,13 +27,27 @@ const api = {
 
   stream: (track: Track): Promise<StreamResult> => ipcRenderer.invoke("stream", track),
 
+  /** warm a stream without waiting for it - the engine calls this on hover */
+  prefetch: (track: Track): Promise<boolean> => ipcRenderer.invoke("stream:prefetch", track),
+
   lyrics: (title: string, artist: string, durationMs: number): Promise<LyricsResult> =>
     ipcRenderer.invoke("lyrics", title, artist, Number(durationMs) || 0),
 
-  artwork: (track: Track): Promise<string | null> => ipcRenderer.invoke("artwork", track),
+  artwork: (track: Track, size: ArtSize = "full"): Promise<string | null> =>
+    ipcRenderer.invoke("artwork", track, size),
 
-  artworkBatch: (tracks: Track[]): Promise<Record<string, string>> =>
-    ipcRenderer.invoke("artwork:batch", tracks),
+  artworkBatch: (tracks: Track[], size: ArtSize = "grid"): Promise<Record<string, string>> =>
+    ipcRenderer.invoke("artwork:batch", tracks, size),
+
+  artStats: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:stats"),
+  clearArt: (): Promise<ArtCacheStats> => ipcRenderer.invoke("art:clear"),
+
+  ai: {
+    chat: (request: ChatRequest): Promise<ChatReply> => ipcRenderer.invoke("ai:chat", request),
+    speak: (request: SpeakRequest): Promise<{ audio: string; mime: string }> =>
+      ipcRenderer.invoke("ai:speak", request),
+    voices: (apiKey: string): Promise<Voice[]> => ipcRenderer.invoke("ai:voices", apiKey),
+  },
 
   pickLocalFolder: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:pick"),
   localState: (): Promise<LocalLibraryState> => ipcRenderer.invoke("local:state"),

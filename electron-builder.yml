@@ -19,6 +19,7 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
+  icon: build/icon.ico
   artifactName: ${productName}-${version}-${arch}.${ext}
 
 # Both Windows targets default to the same artifact name, so one silently
@@ -47,6 +48,7 @@ linux:
   target:
     - AppImage
     - deb
+  icon: build/icon.png
   category: Audio
   maintainer: x4nzz
   artifactName: ${productName}-${version}-${arch}.${ext}

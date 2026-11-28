@@ -2,6 +2,7 @@ import { app } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Track } from "../shared/types";
+import { cacheArt } from "./artcache";
 import { getJson, settle } from "./net";
 import { scoreMatch } from "./match";
 
@@ -23,9 +24,27 @@ import { scoreMatch } from "./match";
  *
  * Every hit is scored against the track title, artist and duration before
  * it is accepted, so a wrong cover is worse than no cover.
+ *
+ * Two things changed after the first release and both are about speed:
+ *
+ *   - the URL is snapped to the size the UI will paint, because Deezer's
+ *     CDN resizes on demand and a 1000px JPEG for a 40px row is ~300 KB
+ *     of nothing. This is the trick BitChord uses on googleusercontent.
+ *   - the bytes are cached on disk and served over `mirage://art/`, so a
+ *     cover is fetched once per machine, not once per paint.
  */
 
+export type ArtSize = "thumb" | "grid" | "full";
+
+const PIXELS: Record<ArtSize, number> = {
+  thumb: 128,
+  grid: 400,
+  full: 1000,
+};
+
 const ACCEPT = 0.62;
+/** above this, the second tier is not worth a request */
+const CONFIDENT = 0.86;
 const TTL = 30 * 24 * 60 * 60 * 1000;
 
 type Provider = "deezer" | "itunes" | "coverart";
@@ -80,6 +99,41 @@ function trackKey(track: Track): string {
 }
 
 /* ----------------------------------------------------------
+   sizing
+   ---------------------------------------------------------- */
+
+const DEEZER_SIZE = /\/(\d+)x(\d+)-/;
+
+/**
+ * Deezer serves one file per named size on the same path shape, so the
+ * requested dimension is a substring swap. Anything that does not match
+ * the pattern is left alone rather than guessed at.
+ */
+function sizeDeezer(url: string, px: number): string {
+  if (!DEEZER_SIZE.test(url)) return url;
+  return url.replace(DEEZER_SIZE, `/${px}x${px}-`);
+}
+
+/** iTunes answers any NxNbb, and 100x100 is what the search index returns */
+function sizeItunes(url: string, px: number): string {
+  return url.replace(/\/\d+x\d+(bb|-\d+)?\.(jpg|png|jpeg)$/i, `/${px}x${px}bb.$2`);
+}
+
+/** the archive only stores 250, 500 and 1200 */
+function sizeCoverArt(url: string, px: number): string {
+  const bucket = px <= 250 ? 250 : px <= 500 ? 500 : 1200;
+  return url.replace(/front-(\d+)$/, `front-${bucket}`);
+}
+
+function sized(url: string, provider: Provider | null, size: ArtSize): string {
+  const px = PIXELS[size];
+  if (provider === "deezer") return sizeDeezer(url, px);
+  if (provider === "itunes") return sizeItunes(url, px);
+  if (provider === "coverart") return sizeCoverArt(url, px);
+  return url;
+}
+
+/* ----------------------------------------------------------
    providers
    ---------------------------------------------------------- */
 
@@ -94,17 +148,17 @@ async function fromDeezer(track: Track): Promise<Hit[]> {
   const artist = track.artists[0] || "";
   const term = [track.title, artist].filter(Boolean).join(" ");
   const url =
-    "https://api.deezer.com/search?limit=10&q=" +
+    "https://api.deezer.com/search?limit=8&q=" +
     encodeURIComponent(artist ? `track:"${track.title}" artist:"${artist}"` : term);
 
-  const payload = await getJson<{ data?: DeezerTrack[] }>(url, { timeoutMs: 7_000 });
-  const rows = payload.data || [];
+  const payload = await getJson<{ data?: DeezerTrack[] }>(url, { timeoutMs: 5_000 });
+  let rows = payload.data || [];
   if (!rows.length && artist) {
     const loose = await getJson<{ data?: DeezerTrack[] }>(
-      "https://api.deezer.com/search?limit=10&q=" + encodeURIComponent(term),
-      { timeoutMs: 7_000 }
+      "https://api.deezer.com/search?limit=8&q=" + encodeURIComponent(term),
+      { timeoutMs: 5_000 }
     );
-    rows.push(...(loose.data || []));
+    rows = loose.data || [];
   }
 
   const hits: Hit[] = [];
@@ -132,17 +186,13 @@ interface ItunesTrack {
   artworkUrl100?: string;
 }
 
-function upscaleItunes(url: string): string {
-  return url.replace(/\/\d+x\d+(bb|-\d+)?\.(jpg|png|jpeg)$/i, "/1200x1200bb.$2");
-}
-
 async function fromItunes(track: Track): Promise<Hit[]> {
   const term = [track.title, track.artists[0] || ""].filter(Boolean).join(" ");
   const url =
-    "https://itunes.apple.com/search?entity=song&limit=12&term=" +
+    "https://itunes.apple.com/search?entity=song&limit=10&term=" +
     encodeURIComponent(term);
 
-  const payload = await getJson<{ results?: ItunesTrack[] }>(url, { timeoutMs: 7_000 });
+  const payload = await getJson<{ results?: ItunesTrack[] }>(url, { timeoutMs: 5_000 });
   const hits: Hit[] = [];
   for (const row of payload.results || []) {
     if (!row.artworkUrl100) continue;
@@ -154,7 +204,7 @@ async function fromItunes(track: Track): Promise<Hit[]> {
         durationMs: row.trackTimeMillis,
       }
     );
-    hits.push({ url: upscaleItunes(row.artworkUrl100), provider: "itunes", score });
+    hits.push({ url: row.artworkUrl100, provider: "itunes", score });
   }
   return hits;
 }
@@ -187,7 +237,7 @@ async function fromCoverArtArchive(track: Track): Promise<Hit[]> {
 
   const payload = await getJson<{ recordings?: MusicBrainzRecording[] }>(
     `https://musicbrainz.org/ws/2/recording/?fmt=json&limit=5&query=${encodeURIComponent(query)}`,
-    { timeoutMs: 8_000 }
+    { timeoutMs: 7_000 }
   );
 
   const hits: Hit[] = [];
@@ -220,18 +270,30 @@ function best(hits: Hit[]): Hit | null {
   return winner;
 }
 
-export async function resolveArtwork(track: Track): Promise<string | null> {
+/**
+ * Deezer answers first and usually alone. Firing iTunes in parallel with it
+ * doubled the request count for every track to save latency on the ~8% that
+ * Deezer misses - a bad trade when a search grid asks for twenty-four
+ * covers at once.
+ */
+async function canonical(track: Track): Promise<Hit | null> {
   await loadCache();
   const key = trackKey(track);
   const cached = cache.get(key);
-  if (cached && Date.now() - cached.at < TTL) return cached.url;
+  if (cached && Date.now() - cached.at < TTL) {
+    return cached.url && cached.provider
+      ? { url: cached.url, provider: cached.provider, score: 1 }
+      : null;
+  }
 
-  const [deezer, itunes] = await Promise.all([
-    settle(fromDeezer(track)),
-    settle(fromItunes(track)),
-  ]);
+  const deezer = await settle(fromDeezer(track));
+  let hit = best(deezer || []);
 
-  let hit = best([...(deezer || []), ...(itunes || [])]);
+  if (!hit || hit.score < CONFIDENT) {
+    const itunes = await settle(fromItunes(track));
+    const second = best(itunes || []);
+    if (second && (!hit || second.score > hit.score)) hit = second;
+  }
 
   if (!hit) {
     const archive = await settle(fromCoverArtArchive(track));
@@ -245,17 +307,28 @@ export async function resolveArtwork(track: Track): Promise<string | null> {
   });
   scheduleWrite();
 
-  return hit?.url ?? null;
+  return hit;
+}
+
+export async function resolveArtwork(
+  track: Track,
+  size: ArtSize = "full"
+): Promise<string | null> {
+  const hit = await canonical(track);
+  if (!hit?.url) return null;
+  const remote = sized(hit.url, hit.provider, size);
+  return cacheArt(remote).catch(() => remote);
 }
 
 /**
  * Search results arrive as a batch. Resolving thirty of them at once would
  * open thirty sockets and trip Deezer's burst limit, so the batch is walked
- * with a small fixed concurrency and every miss is cached.
+ * with a fixed concurrency and every miss is cached.
  */
 export async function resolveArtworkBatch(
   tracks: Track[],
-  concurrency = 3
+  size: ArtSize = "grid",
+  concurrency = 6
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   let cursor = 0;
@@ -263,7 +336,7 @@ export async function resolveArtworkBatch(
   const worker = async (): Promise<void> => {
     while (cursor < tracks.length) {
       const track = tracks[cursor++];
-      const url = await resolveArtwork(track).catch(() => null);
+      const url = await resolveArtwork(track, size).catch(() => null);
       if (url) out[trackKey(track)] = url;
     }
   };

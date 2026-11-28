@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Track } from "../../../shared/types";
 import { artistLine } from "../lib/format";
+import { engine } from "../lib/engine";
 
 interface CoverProps {
   track: Track | null;
@@ -26,8 +27,11 @@ export function Cover({
   const [step, setStep] = useState(0);
 
   const sources = useMemo(
-    () => [track?.artHi, track?.artUrl].filter((url): url is string => !!url),
-    [track?.artHi, track?.artUrl]
+    () =>
+      [track?.artFull, track?.artHi, track?.artUrl].filter(
+        (url): url is string => !!url
+      ),
+    [track?.artFull, track?.artHi, track?.artUrl]
   );
 
   useEffect(() => {
@@ -99,6 +103,7 @@ export function TrackRow({
     <div
       className={`track-row${active ? " is-active" : ""}${compact ? " is-compact" : ""}`}
       onDoubleClick={onPlay}
+      onMouseEnter={() => engine.prefetch(track)}
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {

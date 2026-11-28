@@ -112,7 +112,9 @@ export async function extractAccent(
   if (!url) return fallbackAccent(seed);
 
   const image = new Image();
-  image.crossOrigin = "anonymous";
+  // a private scheme has no CORS headers to answer, and asking for them
+  // fails the load. same-origin covers need no request option at all.
+  if (/^https?:/i.test(url)) image.crossOrigin = "anonymous";
   image.referrerPolicy = "no-referrer";
 
   const loaded = await new Promise<HTMLImageElement | null>((resolve) => {

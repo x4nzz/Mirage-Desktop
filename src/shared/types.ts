@@ -22,6 +22,8 @@ export interface Track {
    * as the fallback so a resolver miss never leaves a hole.
    */
   artHi?: string;
+  /** the same cover at 1000px, only resolved for the track on screen */
+  artFull?: string;
   /** the page the adapter resolved this from - kept so resolve() is cheap */
   url: string;
 }
@@ -61,4 +63,62 @@ export interface LocalLibraryState {
   folder: string | null;
   tracks: number;
   scanning: boolean;
+}
+
+/** the three sizes the UI actually paints, so the CDN is never asked for more */
+export type ArtSize = "thumb" | "grid" | "full";
+
+export interface ArtCacheStats {
+  files: number;
+  bytes: number;
+}
+
+/* ----------------------------------------------------------
+   the DJ
+   ---------------------------------------------------------- */
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: unknown[];
+  tool_call_id?: string;
+  name?: string;
+}
+
+export interface ChatRequest {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  messages: ChatMessage[];
+  tools?: unknown[];
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface ChatToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+export interface ChatReply {
+  content: string;
+  toolCalls: ChatToolCall[];
+  model: string;
+  usage?: { prompt: number; completion: number };
+}
+
+export interface SpeakRequest {
+  apiKey: string;
+  voiceId: string;
+  text: string;
+  modelId?: string;
+  stability?: number;
+  similarity?: number;
+}
+
+export interface Voice {
+  id: string;
+  name: string;
+  labels: string;
 }

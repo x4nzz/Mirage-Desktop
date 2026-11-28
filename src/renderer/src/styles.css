@@ -137,10 +137,21 @@ p {
   background-image: var(--art, none);
   background-size: cover;
   background-position: center;
-  filter: blur(var(--blur)) saturate(220%) brightness(0.52);
-  opacity: 0.85;
+  filter: blur(var(--blur)) saturate(var(--bed-sat, 220%)) brightness(0.52);
   transform: scale(1.12);
   transition: opacity 700ms var(--ease-out), filter 700ms var(--ease-out);
+}
+
+/* the theme's ground, washed over the cover. one knob per theme: how much of
+   the room the artwork is allowed to keep. this is what makes Noir black and
+   Chroma indigo without touching a single component. */
+
+.art-bed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--bed-tint, rgba(10, 10, 12, 0.18));
+  transition: background-color 700ms var(--ease-out);
 }
 
 /* cold boot has no cover, and a near-black bed reads as a flat grey app.
@@ -1187,174 +1198,184 @@ p {
 
 /* ------------------------------------------------------------
    player bar - glass, because it is control
-   ------------------------------------------------------------ */
+   ------------------------------------------------------------
+   Apple's bar is three columns and almost no chrome. The transport
+   is glyphs at 55% white, the scrubber is a 3px line that thickens
+   on hover, and the only filled shape is the play button. Sizing
+   follows the same idea: 28px hit targets, 15px glyphs, one shadow. */
 
-.player {
+.pbar {
   position: relative;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(360px, 2fr) minmax(220px, 1fr);
+  grid-template-columns: minmax(200px, 1fr) minmax(360px, 2.1fr) minmax(200px, 1fr);
   align-items: center;
-  gap: 18px;
-  height: var(--player);
-  margin: 0 10px 10px;
-  padding: 0 18px;
-  border-radius: var(--radius);
-  background: linear-gradient(
+  gap: 14px;
+  height: 84px;
+  margin: 0 8px 8px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background-color: rgba(11, 11, 13, 0.58);
+  background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.085),
-    rgba(255, 255, 255, 0.04)
+    rgba(255, 255, 255, 0.07),
+    rgba(255, 255, 255, 0.025)
   );
-  backdrop-filter: blur(48px) saturate(210%);
-  -webkit-backdrop-filter: blur(48px) saturate(210%);
-  box-shadow: var(--shadow), var(--highlight);
+  backdrop-filter: blur(40px) saturate(190%);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 44px rgba(0, 0, 0, 0.44);
 }
 
-.player-left,
-.player-right {
+.pbar-left,
+.pbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.player-right {
+.pbar-right {
   justify-content: flex-end;
+  gap: 2px;
 }
 
-.player-cover {
-  border-radius: 10px;
-  overflow: hidden;
+.pbar-cover {
   flex: 0 0 auto;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
-  transition: transform 240ms var(--ease);
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  transition: transform 220ms var(--ease);
 }
 
-.player-cover:hover {
-  transform: scale(1.05);
+.pbar-cover:hover {
+  transform: scale(1.04);
 }
 
-.player-meta {
+.pbar-meta {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  margin-right: 2px;
+  gap: 1px;
 }
 
-.player-title {
-  font-size: 13px;
+.pbar-title {
+  font-size: 12.5px;
   font-weight: 620;
-  letter-spacing: -0.014em;
+  letter-spacing: -0.012em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.player-artist {
-  font-size: 11.5px;
+.pbar-artist {
+  font-size: 11px;
+  letter-spacing: -0.004em;
   color: var(--sub-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.player-center {
+.pbar-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.transport {
+.pbar-transport {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 1px;
 }
 
-.player-icon-button {
-  width: 32px;
-  height: 32px;
+.pbar-btn {
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  color: var(--sub);
-  transition: background-color var(--fast) ease, color var(--fast) ease,
-    transform var(--fast) var(--ease);
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.55);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms var(--ease);
 }
 
-.player-icon-button:hover {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--text);
+.pbar-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
 }
 
-.player-icon-button.is-on {
+.pbar-btn:active {
+  transform: scale(0.93);
+}
+
+.pbar-btn.is-on {
   color: var(--accent-2);
 }
 
-.player-icon-button.is-on::after {
-  content: "";
-  position: absolute;
-  margin-top: 26px;
-  width: 3px;
-  height: 3px;
-  border-radius: 999px;
-  background: currentColor;
+.pbar-btn.is-on:hover {
+  color: var(--accent-2);
 }
 
-.play-button {
-  width: 42px;
-  height: 42px;
+.pbar-play {
+  width: 34px;
+  height: 34px;
+  margin: 0 5px;
   display: grid;
   place-items: center;
   border-radius: 999px;
   background: #ffffff;
-  color: #08090d;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
-  transition: transform 180ms var(--ease), filter 180ms ease;
+  color: #0a0a0c;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+  transition: transform 160ms var(--ease), box-shadow 160ms ease;
 }
 
-.play-button:hover {
+.pbar-play:hover {
   transform: scale(1.06);
-  filter: brightness(1.03);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
 }
 
-.play-button:active {
-  transform: scale(0.97);
+.pbar-play:active {
+  transform: scale(0.96);
 }
 
-.player-like {
-  opacity: 0.75;
+.pbar-like {
+  margin-left: 2px;
 }
 
-.player-like.is-liked {
-  opacity: 1;
+.pbar-like.is-on {
   color: var(--accent-2);
 }
 
 /* progress */
 
-.progress-row {
+.pbar-progress {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: min(560px, 100%);
+  gap: 8px;
+  width: min(520px, 100%);
 }
 
-.time {
+.pbar-time {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   color: var(--sub-2);
-  min-width: 34px;
+  min-width: 32px;
   text-align: center;
 }
 
-.scrub {
+.pbar-scrub {
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
-  height: 4px;
-  border-radius: 999px;
+  height: 3px;
+  border-radius: 2px;
   outline: none;
   cursor: pointer;
   background: linear-gradient(
@@ -1364,43 +1385,65 @@ p {
     rgba(255, 255, 255, 0.16) var(--progress, 0%),
     rgba(255, 255, 255, 0.16) 100%
   );
-  transition: background 120ms linear;
+  transition: height 140ms ease;
 }
 
-.scrub::-webkit-slider-thumb {
+.pbar-progress:hover .pbar-scrub,
+.pbar-scrub:focus-visible {
+  height: 5px;
+}
+
+.pbar-scrub::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
   opacity: 0;
   transition: opacity 140ms ease, transform 140ms var(--ease);
 }
 
-.scrub:hover::-webkit-slider-thumb,
-.scrub:focus-visible::-webkit-slider-thumb {
+.pbar-progress:hover .pbar-scrub::-webkit-slider-thumb,
+.pbar-scrub:focus-visible::-webkit-slider-thumb {
   opacity: 1;
 }
 
-.scrub::-webkit-slider-thumb:hover {
+.pbar-scrub::-webkit-slider-thumb:hover {
   transform: scale(1.15);
 }
 
-.scrub.wide {
-  width: 100%;
-  flex: none;
+/* volume: a glyph that grows a slider when the group is hovered */
+
+.pbar-volume {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
-.volume {
-  flex: 0 0 92px;
+.pbar-volume-slider {
+  flex: 0 0 0;
+  width: 0;
+  opacity: 0;
+  transition: width 220ms var(--ease-out), opacity 180ms ease,
+    flex-basis 220ms var(--ease-out);
 }
 
-.volume::-webkit-slider-thumb {
+.pbar-volume-slider::-webkit-slider-thumb {
   opacity: 1;
-  width: 10px;
-  height: 10px;
+}
+
+.pbar-volume:hover .pbar-volume-slider,
+.pbar-volume:focus-within .pbar-volume-slider {
+  flex-basis: 78px;
+  width: 78px;
+  opacity: 1;
+}
+
+.pbar .spinner-dark {
+  border-color: rgba(10, 10, 12, 0.2);
+  border-top-color: #0a0a0c;
 }
 
 /* ------------------------------------------------------------
@@ -1858,66 +1901,140 @@ p {
 
 /* ------------------------------------------------------------
    lyrics - content layer, so no surface at all
-   ------------------------------------------------------------ */
+   ------------------------------------------------------------
+   The active line is the only white one, and it is the only one at
+   full scale. Distance from it drives opacity, blur and scale
+   together, because opacity alone reads as a highlighted row in a
+   list rather than as depth. The active line fills left to right as
+   it is sung, so the display is a clock and not just a marker. */
 
 .lyrics {
-  width: min(880px, 100%);
+  position: relative;
+  width: min(900px, 100%);
   height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
+  overflow: hidden;
   -webkit-mask-image: linear-gradient(
     180deg,
-    transparent,
-    #000 12%,
-    #000 84%,
-    transparent
+    transparent 0,
+    #000 16%,
+    #000 74%,
+    transparent 100%
   );
-  mask-image: linear-gradient(180deg, transparent, #000 12%, #000 84%, transparent);
+  mask-image: linear-gradient(180deg, transparent 0, #000 16%, #000 74%, transparent 100%);
 }
 
-.lyrics::-webkit-scrollbar {
-  width: 0;
+.lyrics.is-synced {
+  cursor: default;
 }
 
-.lyrics-inner {
+.lyrics-track {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
-  padding: 30vh 0 30vh;
+  gap: 0;
+  padding: 0 0 40vh;
+  will-change: transform;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.no-motion .lyrics-track {
+  transition: none;
+}
+
+.lyrics-lead {
+  height: 30vh;
+  flex: 0 0 auto;
 }
 
 .lyric-line {
   font-family: var(--font);
-  font-size: clamp(24px, 2.6vw, 40px);
-  font-weight: 760;
-  letter-spacing: -0.036em;
-  line-height: 1.18;
+  font-size: clamp(28px, 3.2vw, 48px);
+  font-weight: 740;
+  letter-spacing: -0.038em;
+  line-height: 1.14;
   text-align: left;
   color: #ffffff;
-  opacity: 0.28;
-  transform: scale(0.985);
+  padding: 11px 0;
+  border-radius: 6px;
+  opacity: 0.18;
+  filter: blur(1.4px);
+  transform: scale(0.945);
   transform-origin: left center;
-  padding: 3px 10px 3px 0;
-  border-radius: 8px;
-  transition: opacity 300ms var(--ease-out), transform 340ms var(--ease-out),
-    color 300ms var(--ease-out);
+  transition:
+    opacity 420ms var(--ease-out),
+    filter 420ms var(--ease-out),
+    transform 460ms var(--ease-out);
   cursor: pointer;
 }
 
-.lyric-line:hover {
-  opacity: 0.62;
+.lyric-line[data-distance="0"] {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
 }
 
-.lyric-line.is-past {
+.lyric-line[data-distance="1"] {
   opacity: 0.46;
+  filter: blur(0.4px);
+  transform: scale(0.955);
 }
+
+.lyric-line[data-distance="2"] {
+  opacity: 0.26;
+  filter: blur(1px);
+  transform: scale(0.918);
+}
+
+.lyric-line[data-distance="3"] {
+  opacity: 0.13;
+  filter: blur(1.7px);
+  transform: scale(0.892);
+}
+
+.lyric-line[data-distance="4"] {
+  opacity: 0.055;
+  filter: blur(2.4px);
+  transform: scale(0.876);
+}
+
+.lyric-line:hover {
+  opacity: 0.72;
+  filter: blur(0);
+}
+
+/* the karaoke sweep: white up to the sung position, then the same
+   dimmed white the neighbouring lines use, so the fill has somewhere
+   to arrive */
 
 .lyric-line.is-active {
+  background-image: linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff calc(var(--fill, 0%) - 2.5%),
+    rgba(255, 255, 255, 0.42) var(--fill, 0%),
+    rgba(255, 255, 255, 0.42) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  filter: drop-shadow(0 2px 26px rgba(0, 0, 0, 0.5));
+}
+
+.lyric-line.is-active:hover {
   opacity: 1;
-  transform: scale(1);
-  text-shadow: 0 2px 34px rgba(0, 0, 0, 0.55);
+}
+
+/* plain text sheets have no clock, so nothing should pretend to recede */
+
+.lyrics:not(.is-synced) .lyric-line {
+  opacity: 0.8;
+  filter: none;
+  transform: none;
+}
+
+.lyrics:not(.is-synced) .lyric-line:hover {
+  opacity: 1;
 }
 
 .lyrics-status {
@@ -1946,7 +2063,8 @@ p {
 }
 
 .lyrics-tail {
-  height: 12vh;
+  height: 18vh;
+  flex: 0 0 auto;
 }
 
 .lyrics-credit {
@@ -1954,7 +2072,7 @@ p {
   font-size: 11.5px;
   letter-spacing: -0.002em;
   color: rgba(255, 255, 255, 0.26);
-  margin-top: 8px;
+  margin-top: 18px;
 }
 
 /* ------------------------------------------------------------
@@ -2319,4 +2437,744 @@ p {
   .player-center {
     display: none;
   }
+}
+
+/* ============================================================
+   0.3 pass
+   ------------------------------------------------------------
+   Type, the theme picker, the DJ console.
+   ============================================================ */
+
+/* SF first. Windows machines that have it installed get the real
+   thing; the rest fall through to Inter and then to Segoe Variable,
+   which is the closest system face to SF on a stock box. */
+:root {
+  --font: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Inter Variable", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui,
+    sans-serif;
+}
+
+body {
+  font-feature-settings: "ss01" 1, "cv05" 1, "cv11" 1;
+}
+
+.view-title,
+.hero-title,
+.np-title {
+  letter-spacing: -0.032em;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(var(--accent2-rgb), 0.7);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ------------------------------------------------------------
+   settings: fields, theme picker
+   ------------------------------------------------------------ */
+
+.panel-note {
+  margin: -4px 0 14px;
+  max-width: 62ch;
+}
+
+.text-field {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  font-size: 13px;
+  letter-spacing: -0.004em;
+  outline: none;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.text-field::placeholder {
+  color: var(--sub-2);
+}
+
+.text-field:focus {
+  border-color: rgba(var(--accent2-rgb), 0.5);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.select-field {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+  max-width: 220px;
+}
+
+.select-field option {
+  background: #14141a;
+  color: #ffffff;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  background: transparent;
+  text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease,
+    transform 160ms var(--ease);
+}
+
+.theme-card:hover {
+  border-color: var(--hairline-strong);
+  background: rgba(255, 255, 255, 0.028);
+  transform: translateY(-1px);
+}
+
+.theme-card.is-active {
+  border-color: rgba(var(--accent2-rgb), 0.55);
+  background: rgba(var(--accent2-rgb), 0.05);
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  height: 58px;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 9px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.theme-preview-ground {
+  position: absolute;
+  inset: 0;
+}
+
+.theme-preview-pane {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 7px;
+  height: 15px;
+  border-radius: 4px;
+  opacity: 0.9;
+}
+
+.theme-preview-type {
+  position: absolute;
+  left: 11px;
+  top: 13px;
+  width: 46%;
+  height: 5px;
+  border-radius: 3px;
+  opacity: 0.7;
+}
+
+.theme-name {
+  font-size: 12.5px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+}
+
+.theme-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sub-2);
+}
+
+/* ------------------------------------------------------------
+   the DJ
+   ------------------------------------------------------------ */
+
+.dj-orb {
+  position: fixed;
+  right: 20px;
+  bottom: 104px;
+  z-index: 70;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.16), transparent 58%),
+    rgba(10, 10, 13, 0.82);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 14px 34px rgba(0, 0, 0, 0.5);
+  transition: transform 240ms var(--ease), box-shadow 240ms ease;
+}
+
+.dj-orb:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 18px 40px rgba(0, 0, 0, 0.56);
+}
+
+.dj-orb-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 999px;
+  background: conic-gradient(
+    from 140deg,
+    rgba(var(--accent-rgb), 0.9),
+    rgba(var(--accent2-rgb), 0.95),
+    rgba(var(--accent-rgb), 0.9)
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  animation: dj-spin 7s linear infinite;
+  opacity: 0.85;
+}
+
+.dj-orb-core {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 36% 32%, #ffffff, rgba(255, 255, 255, 0.5) 55%, transparent 72%);
+  box-shadow: 0 0 18px rgba(var(--accent2-rgb), 0.55);
+}
+
+.dj-orb-pulse {
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent2-rgb), 0.4);
+  opacity: 0;
+}
+
+.dj-orb.is-busy .dj-orb-ring,
+.dj-orb.is-speaking .dj-orb-ring {
+  animation-duration: 2.2s;
+}
+
+.dj-orb.is-busy .dj-orb-pulse,
+.dj-orb.is-speaking .dj-orb-pulse {
+  animation: dj-pulse 1.8s ease-out infinite;
+}
+
+@keyframes dj-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dj-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes dj-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+
+.dj-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 104px;
+  z-index: 70;
+  width: 396px;
+  max-height: min(640px, calc(100vh - 136px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background-color: rgba(13, 13, 16, 0.76);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.07),
+    rgba(255, 255, 255, 0.02)
+  );
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 34px 80px rgba(0, 0, 0, 0.58);
+  overflow: hidden;
+  animation: dj-in 260ms var(--ease-out) both;
+}
+
+.dj-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 14px 12px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dj-avatar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.dj-avatar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: conic-gradient(
+    from 90deg,
+    rgba(var(--accent-rgb), 0.9),
+    rgba(var(--accent2-rgb), 0.9),
+    rgba(var(--accent-rgb), 0.9)
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 1.5px),
+    #000 calc(100% - 1px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  animation: dj-spin 9s linear infinite;
+}
+
+.dj-avatar.is-thinking .dj-avatar-ring,
+.dj-avatar.is-speaking .dj-avatar-ring {
+  animation-duration: 2.4s;
+}
+
+.dj-avatar-core {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(var(--accent2-rgb), 0.7);
+}
+
+.dj-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.dj-name {
+  font-size: 13px;
+  font-weight: 640;
+  letter-spacing: -0.014em;
+}
+
+.dj-status {
+  font-size: 11px;
+  color: var(--sub-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dj-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--sub-2);
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.dj-close:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dj-log {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+}
+
+.dj-log::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dj-log::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.dj-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 0 2px;
+}
+
+.dj-intro-lead {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--sub);
+  max-width: 34ch;
+}
+
+.dj-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dj-suggestion {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  color: var(--sub);
+  font-size: 11.5px;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.dj-suggestion:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dj-line {
+  font-size: 13.5px;
+  line-height: 1.55;
+  letter-spacing: -0.004em;
+  animation: dj-line-in 220ms var(--ease-out) both;
+}
+
+@keyframes dj-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.dj-line-user {
+  align-self: flex-end;
+  max-width: 84%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text);
+}
+
+.dj-line-dj {
+  color: var(--text);
+  max-width: 92%;
+}
+
+.dj-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dj-tool {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(var(--accent2-rgb), 0.1);
+  color: rgba(var(--accent2-rgb), 0.95);
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  border: 1px solid rgba(var(--accent2-rgb), 0.18);
+}
+
+.dj-tool.is-failed {
+  background: rgba(255, 110, 110, 0.1);
+  border-color: rgba(255, 110, 110, 0.22);
+  color: #ff9c9c;
+}
+
+.dj-thinking {
+  display: flex;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.dj-thinking span {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--sub-2);
+  animation: dj-dot 1.1s ease-in-out infinite;
+}
+
+.dj-thinking span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.dj-thinking span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes dj-dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.dj-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 11.5px;
+  color: #ffb0b0;
+  background: rgba(255, 90, 90, 0.08);
+  border-top: 1px solid rgba(255, 90, 90, 0.16);
+}
+
+.dj-error button {
+  margin-left: auto;
+  font-size: 11px;
+  text-decoration: underline;
+  color: inherit;
+}
+
+.dj-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 10px 12px 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.dj-input textarea {
+  flex: 1;
+  resize: none;
+  max-height: 96px;
+  padding: 8px 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.dj-input textarea::placeholder {
+  color: var(--sub-2);
+}
+
+.dj-send {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0a0a0c;
+  transition: transform 150ms var(--ease), opacity 150ms ease;
+}
+
+.dj-send:hover {
+  transform: scale(1.06);
+}
+
+.dj-send:disabled {
+  opacity: 0.32;
+  transform: none;
+}
+
+.dj-stop {
+  padding: 0 16px 12px;
+  font-size: 11px;
+  color: var(--sub-2);
+  text-align: left;
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------
+   the generic slider - now playing and settings
+   ------------------------------------------------------------
+   Chromium's default range input is a blue accent bar, which is
+   the one colour this shell never uses. Every slider here is the
+   same white line: 3px at rest, 5px under the pointer, thumb
+   hidden until you are on it. */
+
+.scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 3px;
+  min-width: 0;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff var(--progress, 0%),
+    rgba(255, 255, 255, 0.16) var(--progress, 0%),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  transition: height 140ms ease;
+}
+
+.scrub.wide {
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.scrub:hover,
+.scrub:focus-visible {
+  height: 5px;
+}
+
+.scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 140ms ease, transform 140ms var(--ease);
+}
+
+.scrub:hover::-webkit-slider-thumb,
+.scrub:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.scrub::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+/* the preview chip is a flex item inside a button, and a button will happily
+   shrink it to nothing. pin it. */
+
+.theme-preview {
+  flex: 0 0 58px;
+  min-height: 58px;
+}
+
+.theme-preview-type {
+  opacity: 0.92;
+  height: 6px;
+}
+
+/* a button is a flex container with align-items:center in Chromium's UA
+   sheet, so every child shrinks to its content width. the card wants the
+   preview to fill, so stretch is set explicitly. */
+
+.theme-card {
+  align-items: stretch;
+}
+
+.theme-preview {
+  width: 100%;
+}
+
+.theme-preview-ground {
+  display: block;
+}
+
+.theme-preview-pane {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* the full-screen player shows the playhead even when nothing is hovering -
+   a bare line with no dot reads as a divider, not as a control */
+
+.np-progress-row .scrub::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.np-body .art-stage {
+  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55), 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* the theme chip is a miniature of the room: ground, the glass bar, the type */
+
+.theme-preview-pane {
+  height: 18px;
+  bottom: 6px;
+}
+
+.theme-preview-type {
+  top: 12px;
+  height: 6px;
+}
+
+/* an empty console should look like a console, not like a tooltip */
+
+.dj-log {
+  min-height: 240px;
+}
+
+/* the full-screen bed answers to the theme too, so Noir really is black */
+
+.art-bed-layer {
+  filter: blur(96px) saturate(var(--bed-sat, 240%)) brightness(0.62);
+  opacity: var(--bed, 0.85);
+}
+
+/* 0.76 let the row underneath read through the glass as ghost type. the panel
+   is a control surface, so it goes opaque enough that only colour survives the
+   blur. the log then sizes to its content instead of holding a 240px hole. */
+
+.dj-panel {
+  background-color: #101014;
+}
+
+.dj-log {
+  min-height: 96px;
+}
+
+/* the composer gets its own floor so nothing from the page reads as a stray
+   box under the caret */
+
+.dj-input {
+  background: rgba(0, 0, 0, 0.26);
+}
+
+/* Chromium still paints the UA field background on a transparent textarea
+   unless the native appearance is off, which showed up as a lighter block
+   under the caret. */
+
+.dj-input textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  box-shadow: none;
 }

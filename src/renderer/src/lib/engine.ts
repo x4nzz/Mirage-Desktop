@@ -23,6 +23,8 @@ export interface Config {
   muted: boolean;
   /** queue panel visible */
   panel: boolean;
+  /** id from lib/themes.ts */
+  theme: string;
 }
 
 export interface MirageState {
@@ -75,6 +77,7 @@ const DEFAULT_CONFIG: Config = {
   volume: 0.85,
   muted: false,
   panel: false,
+  theme: "mirage",
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -264,7 +267,8 @@ class MirageEngine {
       this.pushRecent(track);
       void this.refreshAccent(track);
       void this.loadLyrics(track);
-      void this.hydrateArt([track]);
+      void this.hydrateArt([track], "full");
+      this.prefetch(this.upcoming());
     } catch (err) {
       if (token !== this.loadToken) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -276,8 +280,7 @@ class MirageEngine {
     }
   }
 
-  async toggle(): Promise<void> {
-    const { track, playing } = this.state;
+  async toggle(): Promise<void> {    const { track, playing } = this.state;
 
     if (!track) {
       const seed = this.state.recent[0] || this.state.results[0];
@@ -339,6 +342,28 @@ class MirageEngine {
     if (!queue.length) return;
     const target = index <= 0 ? queue.length - 1 : index - 1;
     await this.play(queue[target], queue);
+  }
+
+  /**
+   * Add to the end of the queue without interrupting. The DJ uses this to
+   * honour "queue this up" while a track is playing, and the queue panel
+   * uses it for the same reason.
+   */
+  append(tracks: Track[]): void {
+    if (!tracks.length) return;
+    const queue = [...this.state.queue, ...tracks];
+    if (!this.state.track) {
+      void this.play(tracks[0], queue);
+      return;
+    }
+    this.set({ queue });
+  }
+
+  /** play an explicit list from a chosen position - search results, an album */
+  async playAt(tracks: Track[], index: number): Promise<void> {
+    const track = tracks[index];
+    if (!track) return;
+    await this.play(track, tracks);
   }
 
   seek(ms: number): void {
@@ -426,23 +451,26 @@ class MirageEngine {
   /** keys already asked for, so a miss is asked once and never again */
   private artAsked = new Set<string>();
 
-  private async hydrateArt(tracks: Track[]): Promise<void> {
-    const pending = tracks.filter(
-      (track) =>
-        track.source !== "local" &&
-        !track.artHi &&
-        !this.artAsked.has(`${track.source}:${track.id}`)
-    );
+  private async hydrateArt(
+    tracks: Track[],
+    size: "thumb" | "grid" | "full" = "grid"
+  ): Promise<void> {
+    const pending = tracks.filter((track) => {
+      if (track.source === "local") return false;
+      if (size === "full" ? track.artFull : track.artHi) return false;
+      const key = `${track.source}:${track.id}:${size}`;
+      if (this.artAsked.has(key)) return false;
+      this.artAsked.add(key);
+      return true;
+    });
     if (!pending.length) return;
 
-    for (const track of pending) this.artAsked.add(`${track.source}:${track.id}`);
-
     const map = await window.mirage
-      .artworkBatch(pending.slice(0, 24))
+      .artworkBatch(pending.slice(0, 24), size)
       .catch(() => ({} as Record<string, string>));
 
     if (!Object.keys(map).length) return;
-    this.applyArt(map);
+    this.applyArt(map, size);
   }
 
   /**
@@ -450,10 +478,14 @@ class MirageEngine {
    * that holds the track means the thumbnail in the queue and the artwork on
    * the full-screen view are the same image, not two crops of the same video.
    */
-  private applyArt(map: Record<string, string>): void {
+  private applyArt(map: Record<string, string>, size: "thumb" | "grid" | "full"): void {
     const patch = (track: Track): Track => {
       const url = map[`${track.source}:${track.id}`];
-      return url && url !== track.artHi ? { ...track, artHi: url } : track;
+      if (!url) return track;
+      if (size === "full") {
+        return track.artFull === url ? track : { ...track, artFull: url };
+      }
+      return track.artHi === url ? track : { ...track, artHi: url };
     };
 
     this.set({
@@ -466,6 +498,38 @@ class MirageEngine {
 
     writeJson(RECENT_KEY, this.state.recent);
     writeJson(LIKED_KEY, this.state.liked);
+  }
+
+  /* ----------------------------------------------------------
+     prefetch
+     ---------------------------------------------------------- */
+
+  /**
+   * Resolving a yt-dlp stream is the slowest thing the app does and it is
+   * almost always predictable: the next track in the queue. Warming it while
+   * the current one plays is the difference between a skip that is instant
+   * and a skip that spins.
+   */
+  private prefetched = new Set<string>();
+
+  prefetch(track: Track | null): void {
+    if (!track || track.source === "local") return;
+    const key = `${track.source}:${track.id}`;
+    if (this.prefetched.has(key)) return;
+    this.prefetched.add(key);
+    void window.mirage.prefetch(track).catch(() => {
+      this.prefetched.delete(key);
+    });
+  }
+
+  /** the track a skip would land on, or null when the queue would stop */
+  private upcoming(): Track | null {
+    const { queue, index, repeat, shuffle } = this.state;
+    if (!queue.length || index < 0) return null;
+    if (shuffle) return null;
+    const last = index >= queue.length - 1;
+    if (last && repeat === "off") return null;
+    return queue[last ? 0 : index + 1] || null;
   }
 
   /* ----------------------------------------------------------
@@ -535,7 +599,10 @@ class MirageEngine {
       return;
     }
 
-    const accent = await extractAccent(track.artUrl, seed);
+    const accent = await extractAccent(
+      track.artFull || track.artHi || track.artUrl,
+      seed
+    );
     if (token !== this.accentToken) return;
     this.set({ accent });
   }

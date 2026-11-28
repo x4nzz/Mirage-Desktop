@@ -22,6 +22,7 @@ const RELEASE_URL =
 
 let binaryPath = "";
 let binaryReady: Promise<string> | null = null;
+let cachedVersion = "";
 
 function binDir(): string {
   return join(app.getPath("userData"), "bin");
@@ -72,9 +73,71 @@ export function ensureBinary(): Promise<string> {
   return binaryReady;
 }
 
+/**
+ * Flags that apply to every invocation.
+ *
+ * --ignore-config matters more than it looks: without it yt-dlp reads a
+ * user config from four locations before it parses our arguments, which on
+ * a cold Windows process is measurable and on a machine with an odd config
+ * is a silent behaviour change.
+ *
+ * --no-check-formats keeps -g from validating the format against a manifest
+ * we do not need. --socket-timeout 10 is the difference between a dead CDN
+ * edge costing 30 s and costing 10 s.
+ */
+const BASE_ARGS = [
+  "--ignore-config",
+  "--no-warnings",
+  "--no-call-home",
+  "--no-progress",
+  "--no-check-formats",
+  "--socket-timeout",
+  "10",
+  "--retries",
+  "2",
+  "--extractor-retries",
+  "1",
+];
+
+/**
+ * YouTube picks a client per request and some of them now demand a PO
+ * token, which costs a second round trip and fails outright on a bad day.
+ * These three answer a plain audio-only request without one.
+ */
+const YOUTUBE_CLIENTS = [
+  "--extractor-args",
+  "youtube:player_client=tv,web_safari,web",
+];
+
+/**
+ * A cold yt-dlp spawn is ~300 ms and a search is one or two HTTP round
+ * trips, so four in flight is enough to keep a queue moving without
+ * starving the resolver that the user is actually waiting on.
+ */
+const MAX_INFLIGHT = 4;
+let inflight = 0;
+const waiting: (() => void)[] = [];
+
+async function acquire(): Promise<void> {
+  if (inflight < MAX_INFLIGHT) {
+    inflight += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => waiting.push(resolve));
+  inflight += 1;
+}
+
+function release(): void {
+  inflight -= 1;
+  const next = waiting.shift();
+  if (next) next();
+}
+
 export interface RunOptions {
   timeoutMs?: number;
   maxBuffer?: number;
+  /** youtube-specific client list; off for soundcloud and direct URLs */
+  youtube?: boolean;
 }
 
 export async function runYtDlp(
@@ -82,29 +145,36 @@ export async function runYtDlp(
   options: RunOptions = {}
 ): Promise<string> {
   const bin = await ensureBinary();
-  const { timeoutMs = 45_000, maxBuffer = 64 * 1024 * 1024 } = options;
+  const { timeoutMs = 30_000, maxBuffer = 64 * 1024 * 1024, youtube = false } = options;
 
-  return new Promise((resolve, reject) => {
-    execFile(
-      bin,
-      ["--no-warnings", "--no-call-home", "--no-progress", ...args],
-      { timeout: timeoutMs, maxBuffer, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) {
-          const detail = String(stderr || error.message).trim().split("\n").pop();
-          reject(new Error(detail || "yt-dlp failed"));
-          return;
+  await acquire();
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      execFile(
+        bin,
+        [...BASE_ARGS, ...(youtube ? YOUTUBE_CLIENTS : []), ...args],
+        { timeout: timeoutMs, maxBuffer, windowsHide: true },
+        (error, stdout, stderr) => {
+          if (error) {
+            const detail = String(stderr || error.message).trim().split("\n").pop();
+            reject(new Error(detail || "yt-dlp failed"));
+            return;
+          }
+          resolve(String(stdout));
         }
-        resolve(String(stdout));
-      }
-    );
-  });
+      );
+    });
+  } finally {
+    release();
+  }
 }
 
 export async function binaryVersion(): Promise<string> {
+  if (cachedVersion) return cachedVersion;
   try {
-    const out = await runYtDlp(["--version"], { timeoutMs: 15_000 });
-    return out.trim();
+    const out = await runYtDlp(["--version"], { timeoutMs: 10_000 });
+    cachedVersion = out.trim();
+    return cachedVersion;
   } catch {
     return "unavailable";
   }

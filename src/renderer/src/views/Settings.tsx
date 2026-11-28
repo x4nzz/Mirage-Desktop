@@ -1,5 +1,10 @@
+import { useEffect, useState } from "react";
+import type { ArtCacheStats } from "../../../shared/types";
 import { engine, type Backdrop } from "../lib/engine";
 import { cssVars } from "../lib/css";
+import { dj } from "../lib/dj";
+import { THEMES } from "../lib/themes";
+import { useDj } from "../lib/useDj";
 import { useMirage } from "../lib/useMirage";
 
 const BACKDROPS: { id: Backdrop; label: string; hint: string }[] = [
@@ -9,8 +14,18 @@ const BACKDROPS: { id: Backdrop; label: string; hint: string }[] = [
   { id: "glass", label: "Frosted", hint: "A frosted panel instead of the bed." },
 ];
 
+function megabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function Settings(): JSX.Element {
   const { config, engine: engineVersion, recent, liked, sources, local } = useMirage();
+  const d = useDj();
+  const [cache, setCache] = useState<ArtCacheStats | null>(null);
+
+  useEffect(() => {
+    void window.mirage.artStats().then(setCache).catch(() => setCache(null));
+  }, []);
 
   return (
     <div className="view settings">
@@ -18,6 +33,45 @@ export function Settings(): JSX.Element {
         <h1 className="view-title">Settings</h1>
         <p className="view-sub">Everything here is live. No apply step.</p>
       </header>
+
+      <section className="panel">
+        <h2 className="panel-title">Theme</h2>
+        <p className="field-hint block panel-note">
+          A theme sets the room. The cover still sets the light.
+        </p>
+
+        <div className="theme-grid">
+          {THEMES.map((theme) => {
+            const active = config.theme === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                className={`theme-card${active ? " is-active" : ""}`}
+                onClick={() => engine.setConfig({ theme: theme.id })}
+                aria-pressed={active}
+              >
+                <span className="theme-preview" aria-hidden>
+                  <span
+                    className="theme-preview-ground"
+                    style={{ background: theme.swatch[0] }}
+                  />
+                  <span
+                    className="theme-preview-pane"
+                    style={{ background: theme.swatch[1] }}
+                  />
+                  <span
+                    className="theme-preview-type"
+                    style={{ background: theme.swatch[2] }}
+                  />
+                </span>
+                <span className="theme-name">{theme.name}</span>
+                <span className="theme-note">{theme.note}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="panel">
         <h2 className="panel-title">Sources</h2>
@@ -146,6 +200,133 @@ export function Settings(): JSX.Element {
       </section>
 
       <section className="panel">
+        <h2 className="panel-title">Mirage DJ</h2>
+        <p className="field-hint block panel-note">
+          Any OpenAI-compatible endpoint works: OpenAI, Groq, OpenRouter, DeepSeek,
+          Together, or a local Ollama. The key is stored on this machine and sent
+          only to the base URL below.
+        </p>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Base URL</span>
+          </div>
+          <input
+            className="text-field"
+            value={d.config.baseUrl}
+            placeholder="https://api.openai.com/v1"
+            onChange={(event) => dj.setConfig({ baseUrl: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">API key</span>
+            <span className="field-hint">Leave empty for a local server.</span>
+          </div>
+          <input
+            className="text-field"
+            type="password"
+            value={d.config.apiKey}
+            placeholder="sk-…"
+            onChange={(event) => dj.setConfig({ apiKey: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Model</span>
+          </div>
+          <input
+            className="text-field"
+            value={d.config.model}
+            placeholder="gpt-4o-mini"
+            onChange={(event) => dj.setConfig({ model: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">Speak replies</span>
+            <span className="field-hint block">
+              Needs an ElevenLabs key below. Off by default.
+            </span>
+          </div>
+          <button
+            className={`switch${d.config.autoSpeak ? " is-on" : ""}`}
+            type="button"
+            role="switch"
+            aria-checked={d.config.autoSpeak}
+            onClick={() => dj.setConfig({ autoSpeak: !d.config.autoSpeak })}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">ElevenLabs key</span>
+            <span className="field-hint">Only used for voice.</span>
+          </div>
+          <input
+            className="text-field"
+            type="password"
+            value={d.config.elevenKey}
+            placeholder="xi-…"
+            onChange={(event) => dj.setConfig({ elevenKey: event.target.value })}
+            spellCheck={false}
+          />
+        </div>
+
+        <div className="field">
+          <div className="field-head">
+            <span className="field-label">Voice</span>
+            <span className="field-hint">{d.config.voiceName || "default"}</span>
+          </div>
+          <div className="row-actions">
+            <select
+              className="select-field"
+              value={d.config.voiceId}
+              onChange={(event) => {
+                const voice = d.voices.find((item) => item.id === event.target.value);
+                dj.setConfig({
+                  voiceId: event.target.value,
+                  voiceName: voice?.name || "custom",
+                });
+              }}
+            >
+              <option value={d.config.voiceId}>{d.config.voiceName || "Current"}</option>
+              {d.voices
+                .filter((voice) => voice.id !== d.config.voiceId)
+                .map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.name}
+                    {voice.labels ? ` — ${voice.labels}` : ""}
+                  </option>
+                ))}
+            </select>
+            <button
+              className="pill"
+              type="button"
+              onClick={() => void dj.refreshVoices()}
+            >
+              Load voices
+            </button>
+            <button
+              className="pill"
+              type="button"
+              onClick={() => void dj.speak("Mirage is online. Ask me for anything.")}
+            >
+              Test
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
         <h2 className="panel-title">Behaviour</h2>
 
         <div className="row-field">
@@ -170,7 +351,7 @@ export function Settings(): JSX.Element {
           <div>
             <span className="field-label">Motion</span>
             <span className="field-hint block">
-              Hover lift, cover scale, sweeping light on track change.
+              Hover lift, cover drift, sweeping light on track change.
             </span>
           </div>
           <button
@@ -190,16 +371,32 @@ export function Settings(): JSX.Element {
 
         <div className="row-field">
           <div>
-            <span className="field-label">History and saved</span>
+            <span className="field-label">Cover cache</span>
             <span className="field-hint block">
-              {recent.length} played, {liked.length} saved. Stored locally.
+              {cache
+                ? `${cache.files} covers, ${megabytes(cache.bytes)} on disk. Served locally after the first load.`
+                : "Reading cache size…"}
             </span>
           </div>
           <button
             className="pill"
             type="button"
-            onClick={() => engine.clearHistory()}
+            onClick={() =>
+              void window.mirage.clearArt().then(setCache).catch(() => undefined)
+            }
           >
+            Clear
+          </button>
+        </div>
+
+        <div className="row-field">
+          <div>
+            <span className="field-label">History and saved</span>
+            <span className="field-hint block">
+              {recent.length} played, {liked.length} saved. Stored locally.
+            </span>
+          </div>
+          <button className="pill" type="button" onClick={() => engine.clearHistory()}>
             Clear
           </button>
         </div>
@@ -236,11 +433,10 @@ export function Settings(): JSX.Element {
       </section>
 
       <section className="panel panel-quiet">
-        <h2 className="panel-title">Mirage Desktop 0.2.0</h2>
+        <h2 className="panel-title">Mirage Desktop 0.3.0</h2>
         <p className="field-hint block">
           A BitChord-shaped player for the desktop: YouTube Music, SoundCloud and
-          local files in one queue. Spotify and a module loader are next. MIT
-          licensed.
+          local files in one queue, with a DJ that can drive it. MIT licensed.
         </p>
       </section>
     </div>
