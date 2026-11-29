@@ -12,6 +12,7 @@ import { NowPlaying } from "./components/NowPlaying";
 import { Palette } from "./components/Palette";
 import { ContextMenu } from "./components/ContextMenu";
 import { DropZone } from "./components/DropZone";
+import { ArtBed } from "./components/ArtBed";
 import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
 import { Search } from "./views/Search";
@@ -53,13 +54,8 @@ export function App(): JSX.Element {
     root.dataset.lyricsBackdrop = s.config.lyricsBackdrop;
   }, [s.accent, s.config]);
 
-  /* the art bed behind everything */
-  useEffect(() => {
-    document.documentElement.style.setProperty(
-      "--art",
-      bedArt ? `url("${bedArt}")` : "none"
-    );
-  }, [bedArt]);
+  /* the art bed behind everything, cross-dissolved by its own component -
+     `background-image` cannot transition, so the fade lives in two layers */
 
   /* global keys */
   useEffect(() => {
@@ -148,7 +144,7 @@ export function App(): JSX.Element {
         s.playing ? " is-playing" : ""
       }`}
     >
-      <div className="art-bed" aria-hidden />
+      <ArtBed src={bedArt} />
       <div className="art-veil" aria-hidden />
 
       <TitleBar />

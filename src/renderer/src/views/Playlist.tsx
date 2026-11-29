@@ -4,6 +4,7 @@ import { engine } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
 import { VirtualList } from "../components/VirtualList";
+import { StickyHead, useHeroCollapse } from "../components/StickyHead";
 import { formatTotal } from "../lib/format";
 
 /**
@@ -28,6 +29,7 @@ const SOURCE_LABEL: Record<string, string> = {
 export function Playlist(): JSX.Element {
   const s = useMirage();
   const [artFailed, setArtFailed] = useState(false);
+  const { sentinel, collapsed } = useHeroCollapse();
 
   const header = s.playlist;
   const tracks = s.playlistTracks;
@@ -85,6 +87,29 @@ export function Playlist(): JSX.Element {
           {meta.length > 0 && <p className="pl-meta">{meta.join(" · ")}</p>}
         </div>
       </header>
+
+      <div className="hero-sentinel" ref={sentinel} aria-hidden />
+
+      <StickyHead on={collapsed} title={header?.title || "Playlist"}>
+        <button
+          className="pill pill-solid"
+          type="button"
+          onClick={playAll}
+          disabled={!playable.length}
+          tabIndex={collapsed ? 0 : -1}
+        >
+          Play
+        </button>
+        <button
+          className="pill"
+          type="button"
+          onClick={shuffleAll}
+          disabled={!playable.length}
+          tabIndex={collapsed ? 0 : -1}
+        >
+          Shuffle
+        </button>
+      </StickyHead>
 
       <div className="pl-actions">
         <button

@@ -4,6 +4,7 @@ import { engine } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
 import { ScrollRow } from "../components/ScrollRow";
+import { StickyHead, useHeroCollapse } from "../components/StickyHead";
 
 /**
  * An artist page, built the way Apple Music builds one: the person first.
@@ -26,6 +27,7 @@ function fans(count: number): string {
 export function Artist(): JSX.Element {
   const s = useMirage();
   const [photoFailed, setPhotoFailed] = useState(false);
+  const { sentinel, collapsed } = useHeroCollapse();
 
   useEffect(() => {
     setPhotoFailed(false);
@@ -87,6 +89,29 @@ export function Artist(): JSX.Element {
           )}
         </div>
       </header>
+
+      <div className="hero-sentinel" ref={sentinel} aria-hidden />
+
+      <StickyHead on={collapsed} title={name || "Unknown artist"}>
+        <button
+          className="pill pill-solid"
+          type="button"
+          onClick={playAll}
+          disabled={!tracks.length}
+          tabIndex={collapsed ? 0 : -1}
+        >
+          Play
+        </button>
+        <button
+          className="pill"
+          type="button"
+          onClick={shuffleAll}
+          disabled={!tracks.length}
+          tabIndex={collapsed ? 0 : -1}
+        >
+          Shuffle
+        </button>
+      </StickyHead>
 
       <div className="artist-actions">
         <button
