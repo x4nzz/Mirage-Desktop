@@ -3,6 +3,7 @@ import type { Track } from "../../../shared/types";
 import { engine } from "../lib/engine";
 import { useMirage } from "../lib/useMirage";
 import { TrackRow } from "../components/Track";
+import { ScrollRow } from "../components/ScrollRow";
 
 /**
  * An artist page, built the way Apple Music builds one: the person first.
@@ -104,7 +105,7 @@ export function Artist(): JSX.Element {
       {albums.length > 0 && (
         <section className="artist-section">
           <h2 className="section-title">Albums</h2>
-          <div className="album-row">
+          <ScrollRow label="Albums" className="album-row">
             {albums.map((album) => (
               <button
                 key={`${album.title}:${album.year ?? 0}`}
@@ -123,7 +124,7 @@ export function Artist(): JSX.Element {
                 </span>
               </button>
             ))}
-          </div>
+          </ScrollRow>
         </section>
       )}
 

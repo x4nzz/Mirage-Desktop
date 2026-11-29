@@ -6,7 +6,6 @@ import {
   IconLibrary,
   IconSearch,
   IconSettings,
-  IconSpark,
 } from "./Icons";
 
 const NAV: { id: ViewId; label: string; Icon: typeof IconHome }[] = [
@@ -16,7 +15,15 @@ const NAV: { id: ViewId; label: string; Icon: typeof IconHome }[] = [
 ];
 
 export function Sidebar(): JSX.Element {
-  const { view, recent, track, engine: engineVersion } = useMirage();
+  const { view, recent, liked, track } = useMirage();
+
+  // Saved, not Recent. Home opens with "Recently played" and the sidebar
+  // opened with the same six tracks underneath it - two lists of one list.
+  // Liked is a different set, it is the one the user built deliberately, and
+  // it is the only shelf in the sidebar worth a permanent home. Recent is the
+  // fallback, for a library nobody has hearted yet.
+  const pinned = liked.length ? liked : recent;
+  const heading = liked.length ? "Saved" : "Recent";
 
   return (
     <aside className="sidebar">
@@ -35,19 +42,19 @@ export function Sidebar(): JSX.Element {
       </nav>
 
       <div className="sidebar-section">
-        <div className="sidebar-heading">Recent</div>
-        {recent.length === 0 ? (
+        <div className="sidebar-heading">{heading}</div>
+        {pinned.length === 0 ? (
           <p className="sidebar-empty">Nothing played yet. Search something.</p>
         ) : (
           <div className="sidebar-list">
-            {recent.slice(0, 7).map((item) => {
+            {pinned.slice(0, 6).map((item) => {
               const active = track?.id === item.id && track?.source === item.source;
               return (
                 <button
                   key={`${item.source}:${item.id}`}
                   type="button"
                   className={`sidebar-track${active ? " is-active" : ""}`}
-                  onClick={() => void engine.play(item, recent)}
+                  onClick={() => void engine.play(item, pinned)}
                   title={`${item.title} - ${item.artists.join(", ")}`}
                 >
                   <Cover track={item} size={30} />
@@ -72,16 +79,6 @@ export function Sidebar(): JSX.Element {
         >
           <IconSettings size={18} />
           <span>Settings</span>
-        </button>
-
-        <button
-          type="button"
-          className="engine-pill"
-          title="Open the command palette (Ctrl+K)"
-          onClick={() => engine.setPalette(true)}
-        >
-          <IconSpark size={12} />
-          <span>yt-dlp {engineVersion}</span>
         </button>
       </div>
     </aside>

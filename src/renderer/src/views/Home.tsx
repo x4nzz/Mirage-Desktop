@@ -13,6 +13,59 @@ function greeting(): string {
   return "Good evening";
 }
 
+/**
+ * Browse used to be a bordered list of source names - two rows of text with a
+ * hairline between them, which is a settings page, not a way into a library.
+ * These are the same destinations with something to look at, and a mood row
+ * under them that turns a feeling into a query, because "what do I want to
+ * hear" is the question the page is actually answering.
+ */
+const MOODS = [
+  "Late night",
+  "Focus",
+  "Rainy day",
+  "Slow burn",
+  "Loud",
+  "Ambient",
+  "Lo-fi",
+  "Jazz",
+  "R&B",
+  "Throwbacks",
+];
+
+/** A source glyph. Small, monochrome, drawn once. */
+function SourceMark({ id }: { id: string }): JSX.Element {
+  if (id === "soundcloud") {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden>
+        <path d="M3 15v-3M6.5 17V9M10 18V7M13.5 18V9" />
+        <path d="M17 18h2.5a2.5 2.5 0 0 0 0-5 4 4 0 0 0-7.6-1.2" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (id === "local") {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden>
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>
+    );
+  }
+  if (id === "spotify") {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M8 10.2c2.6-.7 5.6-.4 8 1M8.6 13.2c2-.5 4.3-.3 6.2.8M9.2 16c1.5-.4 3.2-.2 4.6.6" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M10 8.8v6.4l5.4-3.2Z" />
+    </svg>
+  );
+}
+
 /** A row of three columns, filled left to right, like a playlist page. */
 function LinkGrid({
   tracks,
@@ -69,21 +122,14 @@ function Shelf({
 
 export function Home(): JSX.Element {
   const s = useMirage();
-  const { recent, liked, track, playing, results, query } = s;
+  const { recent, track, playing, results, query } = s;
 
   const resume = track || recent[0] || null;
 
-  // "Quick picks" that repeat "Recently played" are noise. While searching it
-  // shows the results; otherwise it falls to saved tracks, then to whatever
-  // has not been played yet - and hides entirely when there is nothing new.
-  const picks = query
-    ? results
-    : liked.length
-      ? liked.filter(
-          (item) =>
-            !recent.some((r) => r.id === item.id && r.source === item.source)
-        )
-      : [];
+  // Home shows what happened (recent), what it belonged to (albums) and where
+  // to go next (browse). Liked lives in the sidebar and in Library - a third
+  // copy of it here was the same tracks in three places at once.
+  const picks = query ? results : [];
 
   /* "Listen again" used to redraw the same six tracks as "Recently played",
      one shelf apart, at a different size - the same data twice. It is albums
@@ -148,11 +194,7 @@ export function Home(): JSX.Element {
       )}
 
       {picks.length ? (
-        <Shelf
-          title={query ? `Results for “${query}”` : "Saved"}
-          onMore={query ? () => engine.setView("search") : undefined}
-          moreLabel="Open search"
-        >
+        <Shelf title={`Results for “${query}”`} onMore={() => engine.setView("search")} moreLabel="Open search">
           <LinkGrid tracks={picks} queue={picks} />
         </Shelf>
       ) : null}
@@ -182,14 +224,8 @@ export function Home(): JSX.Element {
         </Shelf>
       ) : null}
 
-      {liked.length && !picks.length ? (
-        <Shelf title="Saved" onMore={() => engine.setView("library")}>
-          <LinkGrid tracks={liked} queue={liked} />
-        </Shelf>
-      ) : null}
-
       <Shelf title="Browse">
-        <div className="source-grid">
+        <div className="browse-grid">
           {(s.sources.length
             ? s.sources
             : [
@@ -201,16 +237,37 @@ export function Home(): JSX.Element {
             <button
               key={source.id}
               type="button"
-              className="source-cell"
+              className={`browse-card${source.ready ? "" : " is-off"}`}
               onClick={() => {
                 engine.setSource(source.id as typeof s.source);
                 engine.setView("search");
               }}
             >
-              <span className="source-cell-name">{source.label}</span>
-              <span className="source-cell-go" aria-hidden>
-                →
+              <span className={`browse-mark is-${source.id}`} aria-hidden>
+                <SourceMark id={source.id} />
               </span>
+              <span className="browse-text">
+                <span className="browse-name">{source.label}</span>
+                <span className="browse-note">
+                  {source.ready ? source.note || "Ready" : "Not connected"}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="browse-moods">
+          {MOODS.map((mood) => (
+            <button
+              key={mood}
+              type="button"
+              className="mood-chip"
+              onClick={() => {
+                engine.setView("search");
+                void engine.search(mood);
+              }}
+            >
+              {mood}
             </button>
           ))}
         </div>

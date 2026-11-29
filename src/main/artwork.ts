@@ -75,7 +75,72 @@ let cacheLoaded = false;
 let writeTimer: NodeJS.Timeout | null = null;
 
 function cachePath(): string {
-  return join(app.getPath("userData"), "artwork-cache.json");
+  // The file name carries a version because the query changed shape: a v1
+  // entry for "Widebody (Official Audio)" recorded a null - the search asked
+  // Deezer for that literal string and Deezer had nothing - and a null is
+  // cached for thirty days. Reusing the name would keep every one of those
+  // misses alive after the fix that causes them to hit.
+  return join(app.getPath("userData"), "artwork-cache-v2.json");
+}
+
+/* ----------------------------------------------------------
+   search titles
+   ----------------------------------------------------------
+   The catalogue is clean and the adapter is not. Deezer holds "Widebody";
+   YouTube Music holds "Widebody (Official Audio)", "Widebody (feat. Kanye
+   West) [Prod. by Pharrell]", and "Widebody | Album Name". A quoted Deezer
+   query for the second string returns zero rows, so the resolver falls through
+   three tiers to a letter tile - which is why the shelf was full of them.
+
+   Scoring still runs on the raw title: `normalise` already strips brackets and
+   credits, so the raw string is the more honest thing to compare. Only the
+   outbound query is cleaned, and only in the ways a catalogue differs.
+   ---------------------------------------------------------- */
+
+/** Anything bracketed, in any bracket shape. */
+const BRACKETED = /[([{][^)\]}]*[)\]}]+/g;
+
+/**
+ * A credit that runs to the end of the string without brackets.
+ *
+ * `with` is deliberately absent: "Dancing With Myself" is a title, not a
+ * credit, and the cost of guessing wrong is a song that never gets art.
+ */
+const CREDIT_TAIL = /\s+\b(feat\.?|ft\.?|featuring|prod\.?|produced by)\b[\s\S]*$/i;
+
+/**
+ * A trailing dash segment that says nothing about the song.
+ *
+ * Only whole segments are dropped, and only when the segment is nothing but
+ * noise. "Song - Official Video" loses its tail; "Song - Live at Wembley"
+ * keeps it, because that is a different recording and the matcher should see
+ * it.
+ */
+const NOISE_TAIL =
+  /^(official\s+)?(music\s+)?(video|audio|lyric[s]?\s*(video)?|visuali[sz]er|hd|hq|4k|mv|m\/v|topic|full\s+album|remaster(ed)?(\s+\d{4})?|explicit)$/i;
+
+/**
+ * The string to send to a catalogue.
+ *
+ * Never returns empty: a title made entirely of noise is still the only lead
+ * the resolver has, and asking for nothing is a guaranteed miss.
+ */
+export function searchTitle(raw: string): string {
+  let value = raw
+    .replace(BRACKETED, " ")
+    .replace(CREDIT_TAIL, " ")
+    // YouTube Music joins "song | album" and the pipe is never part of a title
+    .split("|")[0]
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const segments = value.split(/\s+[-\u2013\u2014]\s+/);
+  while (segments.length > 1 && NOISE_TAIL.test(segments[segments.length - 1].trim())) {
+    segments.pop();
+  }
+  value = segments.join(" - ").trim();
+
+  return value.length >= 2 ? value : raw.trim();
 }
 
 async function loadCache(): Promise<void> {
@@ -155,20 +220,26 @@ interface DeezerTrack {
 }
 
 async function fromDeezer(track: Track): Promise<Hit[]> {
-  const artist = track.artists[0] || "";
-  const term = [track.title, artist].filter(Boolean).join(" ");
-  const url =
-    "https://api.deezer.com/search?limit=8&q=" +
-    encodeURIComponent(artist ? `track:"${track.title}" artist:"${artist}"` : term);
+  const artist = searchTitle(track.artists[0] || "");
+  const title = searchTitle(track.title);
+  const term = [title, artist].filter(Boolean).join(" ");
 
-  const payload = await getJson<{ data?: DeezerTrack[] }>(url, { timeoutMs: 5_000 });
-  let rows = payload.data || [];
-  if (!rows.length && artist) {
-    const loose = await getJson<{ data?: DeezerTrack[] }>(
-      "https://api.deezer.com/search?limit=8&q=" + encodeURIComponent(term),
+  // Deezer's advanced syntax - `track:"X" artist:"Y"` - answers `{"data":[]}`
+  // for titles it plainly holds, measured on this machine against "Hyperreal"
+  // by Flume, which is the first row of the plain query. A fielded query that
+  // silently returns nothing is worse than no query at all, so the plain term
+  // is the only one sent and the matcher does the filtering.
+  const search = (q: string): Promise<{ data?: DeezerTrack[] }> =>
+    getJson<{ data?: DeezerTrack[] }>(
+      "https://api.deezer.com/search?limit=8&q=" + encodeURIComponent(q),
       { timeoutMs: 5_000 }
     );
-    rows = loose.data || [];
+
+  let payload = await search(term);
+  let rows = payload.data || [];
+  if (!rows.length && artist) {
+    payload = await search(title);
+    rows = payload.data || [];
   }
 
   const hits: Hit[] = [];
@@ -197,7 +268,9 @@ interface ItunesTrack {
 }
 
 async function fromItunes(track: Track): Promise<Hit[]> {
-  const term = [track.title, track.artists[0] || ""].filter(Boolean).join(" ");
+  const term = [searchTitle(track.title), searchTitle(track.artists[0] || "")]
+    .filter(Boolean)
+    .join(" ");
   const url =
     "https://itunes.apple.com/search?entity=song&limit=10&term=" +
     encodeURIComponent(term);
@@ -239,8 +312,10 @@ async function fromCoverArtArchive(track: Track): Promise<Hit[]> {
   lastBrainz = Date.now();
 
   const query = [
-    `recording:"${track.title.replace(/"/g, "")}"`,
-    track.artists[0] ? `artist:"${track.artists[0].replace(/"/g, "")}"` : "",
+    `recording:"${searchTitle(track.title).replace(/"/g, "")}"`,
+    track.artists[0]
+      ? `artist:"${searchTitle(track.artists[0]).replace(/"/g, "")}"`
+      : "",
   ]
     .filter(Boolean)
     .join(" AND ");
@@ -325,7 +400,15 @@ export async function resolveArtwork(
   size: ArtSize = "full"
 ): Promise<string | null> {
   const hit = await canonical(track);
-  if (!hit?.url) return null;
+
+  // No catalogue cover is not the same as no cover. Every adapter already
+  // carries a real image - the YouTube Music thumbnail, the SoundCloud
+  // artwork_url, the embedded tag on a local file - and it is the track's
+  // actual art even when it is 16:9. Returning it here means the UI crops a
+  // photograph instead of painting a monogram, which is the difference
+  // between a library that looks populated and one that looks broken.
+  if (!hit?.url) return track.artUrl || null;
+
   // The URL goes out as https rather than through `mirage://art/`. Chromium
   // refuses a custom scheme in an image element ("src can only be of
   // http/https/data/blob"), so a disk-cached cover rendered as a grey hole -

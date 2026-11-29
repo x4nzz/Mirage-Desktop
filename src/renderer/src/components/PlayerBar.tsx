@@ -4,6 +4,7 @@ import { cssVars } from "../lib/css";
 import { artistLine, formatTime } from "../lib/format";
 import { useMirage } from "../lib/useMirage";
 import { Cover } from "./Track";
+import { DjOrb } from "./DjOrb";
 import {
   IconHeart,
   IconLyrics,
@@ -204,6 +205,8 @@ export function PlayerBar(): JSX.Element {
       </div>
 
       <div className="pbar-right">
+        <DjOrb />
+
         <button
           className={`pbar-btn${s.nowPlayingOpen ? " is-on" : ""}`}
           type="button"

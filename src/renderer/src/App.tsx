@@ -12,7 +12,6 @@ import { NowPlaying } from "./components/NowPlaying";
 import { Palette } from "./components/Palette";
 import { ContextMenu } from "./components/ContextMenu";
 import { DropZone } from "./components/DropZone";
-import { DjOrb } from "./components/DjOrb";
 import { dj } from "./lib/dj";
 import { Home } from "./views/Home";
 import { Search } from "./views/Search";
@@ -144,7 +143,11 @@ export function App(): JSX.Element {
     );
 
   return (
-    <div className={`app backdrop-${s.config.backdrop}${s.track ? "" : " no-art"}`}>
+    <div
+      className={`app backdrop-${s.config.backdrop}${s.track ? "" : " no-art"}${
+        s.playing ? " is-playing" : ""
+      }`}
+    >
       <div className="art-bed" aria-hidden />
       <div className="art-veil" aria-hidden />
 
@@ -162,7 +165,6 @@ export function App(): JSX.Element {
       <Palette />
       <ContextMenu />
       <DropZone />
-      <DjOrb />
 
       {s.error && (
         <div className="toast" role="status">

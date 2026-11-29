@@ -326,6 +326,12 @@ class MirageEngine {
     void this.restoreOutputDevice();
     void this.loadEngineInfo();
     void this.refreshSources();
+
+    // Restored history carries whatever art the track had when it was played.
+    // A track saved before the resolver had a cover for it - or before the
+    // title cleaner could find one - keeps that hole forever otherwise, so the
+    // first idle moment is spent filling the two lists that survive a restart.
+    void this.hydrateArt([...this.state.recent, ...this.state.liked].slice(0, 24), "thumb");
   }
 
   /* ----------------------------------------------------------
