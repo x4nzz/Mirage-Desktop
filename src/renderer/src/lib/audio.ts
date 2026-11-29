@@ -71,10 +71,38 @@ interface Source {
   hls: boolean;
 }
 
+/**
+ * A manifest is a playlist, not audio.
+ *
+ * The resolver marks what it knows, but a URL can arrive from a cached reply
+ * written by an older build, or from a source that mints an m3u8 without
+ * saying so. The extension and the YouTube manifest path are both cheap to
+ * check, and getting this wrong is the difference between a track and
+ * "no supported source was found" - so the check is repeated here, at the
+ * only place that actually hands bytes to an element.
+ */
+function isManifest(url: string): boolean {
+  return (
+    /\.m3u8(\?|#|$)/i.test(url) ||
+    /\/hls_playlist\//i.test(url) ||
+    /\/manifest\/hls/i.test(url)
+  );
+}
+
+/** MEDIA_ERR_* codes, spelled out for a log line a human can act on. */
+const MEDIA_ERROR: Record<number, string> = {
+  1: "MEDIA_ERR_ABORTED",
+  2: "MEDIA_ERR_NETWORK",
+  3: "MEDIA_ERR_DECODE",
+  4: "MEDIA_ERR_SRC_NOT_SUPPORTED",
+};
+
 export class Deck {
   readonly el: HTMLAudioElement;
   readonly gain: GainNode;
   private hls: Hls | null = null;
+  /** the last media error, kept because `play()` rejects with a generic sentence */
+  private failure = "";
 
   constructor(context: AudioContext, destination: AudioNode) {
     this.el = new Audio();
@@ -87,6 +115,28 @@ export class Deck {
     const source = context.createMediaElementSource(this.el);
     source.connect(this.gain);
     this.gain.connect(destination);
+
+    // A rejected `play()` carries no code, so the element's own error event is
+    // the only place the real reason exists. Capturing it here is what turns
+    // "failed to load" into "HTTP 403" or "DEMUXER_ERROR" in the log.
+    this.el.addEventListener("error", () => {
+      const error = this.el.error;
+      if (!error) {
+        this.failure = "media error with no detail";
+        return;
+      }
+      const name = MEDIA_ERROR[error.code] ?? `MEDIA_ERR_${error.code}`;
+      this.failure = `${name}${error.message ? ` - ${error.message}` : ""}`;
+      console.warn(
+        `[audio] ${name} (${error.code}) net=${this.el.networkState} ` +
+          `ready=${this.el.readyState} src=${(this.el.currentSrc || this.el.src).slice(0, 90)}`
+      );
+    });
+  }
+
+  /** Why the last load failed, if it did. Empty after a clean load. */
+  get lastFailure(): string {
+    return this.failure;
   }
 
   /**
@@ -98,8 +148,11 @@ export class Deck {
    */
   async load(source: Source): Promise<void> {
     this.teardown();
+    this.failure = "";
 
-    if (!source.hls) {
+    const manifest = source.hls || isManifest(source.url);
+
+    if (!manifest) {
       this.el.src = source.url;
       return;
     }
@@ -306,7 +359,9 @@ export class AudioGraph {
     try {
       await to.el.play();
     } catch (error) {
-      // autoplay refusal is the only recoverable failure here
+      // the rejection itself is a bare DOMException; the element's error event
+      // has already written the code and the message we actually want
+      if (to.lastFailure) throw new Error(to.lastFailure);
       throw error;
     }
 

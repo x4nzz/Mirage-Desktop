@@ -211,7 +211,13 @@ ipcMain.handle("stream", async (_event, track: Track, fresh?: boolean): Promise<
   try {
     const reply = await resolveStream(track, Boolean(fresh));
     // googlevideo sends no ACAO, and a CORS-tainted element is silent through
-    // the audio graph - so those bytes are re-served by the proxy
+    // the audio graph - so those bytes are re-served by the proxy. A manifest
+    // on that host is rewritten by the same handler, so hls.js gets a playlist
+    // whose segment URLs also come back through here.
+    console.log(
+      `[stream] ${track.source}:${track.id} -> ${reply.servedBy ?? track.source} ` +
+        `${reply.hls ? "hls" : "file"}${reply.substituted ? " (substituted)" : ""}`
+    );
     return { ...reply, url: proxied(reply.url) };
   } catch (error) {
     if (isUnplayable(error)) {

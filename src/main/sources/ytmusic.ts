@@ -1,4 +1,5 @@
 import type { StreamResult, Track } from "../../shared/types";
+import { looksLikeManifest } from "../stream-proxy";
 import { runYtDlp } from "../ytdlp";
 import * as innertube from "./innertube";
 
@@ -141,7 +142,12 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
     const out = await runYtDlp(
       [
         "-f",
-        "251/140/bestaudio[acodec=opus]/bestaudio/best",
+        // browser-playable first: opus in webm is what Chromium decodes best,
+        // and every entry here is a container a media element can open. The
+        // bare `bestaudio` at the end is the safety net for the day YouTube
+        // renames the codecs; it is last because it can pick a format this
+        // element cannot demux.
+        "bestaudio[acodec^=opus]/bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
         "-g",
         "--no-playlist",
         track.url,
@@ -155,7 +161,14 @@ export async function resolveStream(track: Track): Promise<StreamResult> {
       .find((line) => line.startsWith("http"));
 
     if (!url) throw new Error("no stream URL returned");
-    result = { url, expiresAt: Date.now() + STREAM_TTL };
+    result = {
+      url,
+      expiresAt: Date.now() + STREAM_TTL,
+      // yt-dlp can answer with an HLS variant when the only formats left are
+      // manifests; the flag has to travel with the URL or the renderer hands
+      // a playlist to an element that cannot read one
+      hls: looksLikeManifest(url),
+    };
   } catch (error) {
     console.log(
       `[ytmusic] yt-dlp miss for ${track.id}: ${String(error).slice(0, 120)}`

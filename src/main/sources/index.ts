@@ -3,7 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SourceId, SourceInfo, StreamResult, Track } from "../../shared/types";
 import { strictRank } from "../match";
+import { looksLikeManifest, probeStream } from "../stream-proxy";
 import { UnplayableError, isUnplayable } from "./errors";
+import * as innertube from "./innertube";
 import * as local from "./local";
 import { resolveStream as resolveSoundCloud, search as searchSoundCloud } from "./soundcloud";
 import { hasSpotifySession, resolveStream as resolveSpotify, search as searchSpotify } from "./spotify";
@@ -99,10 +101,18 @@ export async function sourceInfo(): Promise<SourceInfo[]> {
      for hours, which is longer than most app sessions.
 */
 
-interface CacheEntry {
-  url: string;
-  expiresAt: number;
-}
+/**
+ * A cached reply is the whole reply.
+ *
+ * This used to store `{ url, expiresAt }` and hand that back, which quietly
+ * dropped `hls`. A SoundCloud track resolves to an `.m3u8`, the cache forgot
+ * that it was a manifest, and the renderer handed a playlist to an `<audio>`
+ * element - which answers MEDIA_ERR_SRC_NOT_SUPPORTED, the exact sentence
+ * "no supported source was found" for a URL that was working. Same for the
+ * HLS variants YouTube's IOS client mints. A cache may not know less than the
+ * resolver did, so it stores the result verbatim.
+ */
+type CacheEntry = StreamResult;
 
 const KEY = (track: Track): string => `${track.source}:${track.id}`;
 const TTL: Record<string, number> = {
@@ -116,14 +126,13 @@ let disk: Record<string, CacheEntry> | null = null;
 let writeTimer: NodeJS.Timeout | null = null;
 
 /**
- * Bumped whenever the resolver changes who mints the URL.
+ * Bumped whenever the cache's shape changes.
  *
- * A cached URL outlives the code that made it, so a build that stops trusting
- * InnerTube would keep handing out InnerTube URLs for four hours - and those
- * URLs serve one megabyte and then 403. The version is the cache's own
- * migration: anything written under an older resolver is discarded on read.
+ * Version 3 stores the full `StreamResult`. Anything written by version 2 has
+ * a URL and nothing else, and those entries are exactly the ones that lost
+ * `hls` - so they are discarded on read rather than repaired.
  */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 function diskPath(): string {
   return join(app.getPath("userData"), "streams.json");
@@ -163,9 +172,23 @@ function persist(): void {
 }
 
 function remember(track: Track, result: StreamResult): void {
-  const entry = { url: result.url, expiresAt: result.expiresAt };
-  memory.set(KEY(track), entry);
-  if (disk) disk[KEY(track)] = entry;
+  memory.set(KEY(track), result);
+  if (disk) disk[KEY(track)] = result;
+  persist();
+}
+
+/**
+ * Forget a URL that just failed its preflight.
+ *
+ * The caller knows something the cache cannot: the CDN answered, and the
+ * answer was 403. Dropping the entry here means the next resolve starts from
+ * a fresh signature instead of replaying the dead one from disk.
+ */
+export function invalidateStream(track: Track): void {
+  const key = KEY(track);
+  memory.delete(key);
+  if (disk) delete disk[key];
+  inflight.delete(key);
   persist();
 }
 
@@ -176,14 +199,10 @@ export async function resolveStream(track: Track, fresh = false): Promise<Stream
   if (fresh) {
     // A 403 from the CDN means the URL died before its stated expiry. The
     // cache cannot know that, so the caller says so and this drops the entry.
-    memory.delete(key);
-    if (disk) delete disk[key];
-    inflight.delete(key);
+    invalidateStream(track);
   } else {
     const cached = memory.get(key);
-    if (cached && cached.expiresAt > Date.now()) {
-      return { url: cached.url, expiresAt: cached.expiresAt };
-    }
+    if (cached && cached.expiresAt > Date.now()) return cached;
   }
 
   const running = inflight.get(key);
@@ -195,7 +214,7 @@ export async function resolveStream(track: Track, fresh = false): Promise<Stream
       const fromDisk = disk?.[key];
       if (fromDisk && fromDisk.expiresAt > Date.now()) {
         memory.set(key, fromDisk);
-        return { url: fromDisk.url, expiresAt: fromDisk.expiresAt };
+        return fromDisk;
       }
     }
 
@@ -267,17 +286,90 @@ async function findSubstitute(track: Track, source: SourceId): Promise<Track | n
   return winner.candidate.track;
 }
 
+/**
+ * Where a stream was minted, so the probe sends the referer that signature
+ * expects. A SoundCloud URL fetched with a YouTube referer is not refused -
+ * it is simply not the request that was signed.
+ */
+function refererFor(url: string): string {
+  try {
+    const host = new URL(url).hostname;
+    if (/soundcloud\.com$/i.test(host)) return "https://soundcloud.com/";
+  } catch {
+    // a URL that does not parse will fail the probe, which is the point
+  }
+  return "https://music.youtube.com/";
+}
+
+/**
+ * The last thing that happens before a URL is cached and handed over.
+ *
+ * A resolver returning a URL is not the same as a URL that plays. Two bytes
+ * and a content type settle it: a 403, a 404, an HTML error page or an empty
+ * body all mean "resolve again", and the caller gets to decide that here
+ * instead of shipping a toast. The `hls` flag is also derived from what the
+ * CDN actually said, not only from what the resolver guessed - a manifest is
+ * a manifest whichever source produced it.
+ */
+class DeadStreamError extends Error {
+  readonly manifest: boolean;
+  constructor(message: string, manifest: boolean) {
+    super(message);
+    this.name = "DeadStreamError";
+    this.manifest = manifest;
+  }
+}
+
+async function verify(result: StreamResult, source: SourceId): Promise<StreamResult> {
+  const probe = await probeStream(result.url, refererFor(result.url));
+  const hls = Boolean(result.hls) || looksLikeManifest(result.url, probe.type);
+
+  if (!probe.ok) {
+    console.warn(
+      `[resolve] ${source} URL failed preflight: ${probe.reason} ` +
+        `(HTTP ${probe.status}, ${probe.type || "no type"}, ${probe.bytes} bytes)`
+    );
+    throw new DeadStreamError(`${probe.reason} (HTTP ${probe.status})`, hls);
+  }
+
+  if (probe.type) {
+    console.log(
+      `[resolve] ${source} ok: HTTP ${probe.status}, ${probe.type}, ` +
+        `${probe.bytes} bytes${hls ? ", hls" : ""}`
+    );
+  }
+
+  return { ...result, hls };
+}
+
 async function resolveWithFallback(track: Track): Promise<StreamResult> {
   let firstError: unknown = null;
 
   try {
     const direct = await adapterFor(track.source).resolve(track);
-    return { ...direct, servedBy: track.source };
+    return { ...(await verify(direct, track.source)), servedBy: track.source };
   } catch (error) {
     firstError = error;
     console.log(
       `[resolve] ${track.source}:${track.id} failed: ${String(error).slice(0, 140)}`
     );
+
+    // A dead manifest URL from YouTube is the fingerprint of the InnerTube
+    // client minting IOS HLS variants that answer 403 on the first segment.
+    // Tripping the breaker parks that client for five minutes, so the retry
+    // below lands on yt-dlp instead of asking the same question twice.
+    if (error instanceof DeadStreamError && error.manifest && track.source === "ytmusic") {
+      innertube.trip(`dead manifest for ${track.id}`);
+      try {
+        const retried = await adapterFor(track.source).resolve(track);
+        return { ...(await verify(retried, track.source)), servedBy: track.source };
+      } catch (again) {
+        firstError = again;
+        console.log(
+          `[resolve] ${track.source}:${track.id} failed again: ${String(again).slice(0, 140)}`
+        );
+      }
+    }
   }
 
   for (const source of FALLBACKS[track.source] ?? []) {
@@ -288,11 +380,12 @@ async function resolveWithFallback(track: Track): Promise<StreamResult> {
 
     try {
       const result = await adapterFor(source).resolve(substitute);
+      const checked = await verify(result, source);
       console.log(
         `[resolve] ${track.source}:${track.id} served by ${source}:${substitute.id}`
       );
       return {
-        ...result,
+        ...checked,
         substituted: { ...substitute, source },
         servedBy: source,
       };

@@ -679,11 +679,25 @@ class MirageEngine {
       this.prefetch(this.upcoming());
     } catch (err) {
       if (token !== this.loadToken) return;
-      const message = err instanceof Error ? err.message : String(err);
+
+      const key = trackKey(track);
+      const detail = err instanceof Error ? err.message : String(err);
+
+      // A URL that dies before the element ever attaches never reaches the
+      // deck's error listener, so the one-shot fresh resolve has to exist here
+      // too - otherwise a stale signature is a toast instead of a retry.
+      if (!this.recovered.has(key)) {
+        this.recovered.add(key);
+        console.warn(`[play] ${key} failed (${detail.slice(0, 120)}), resolving fresh`);
+        this.set({ buffering: true, error: null });
+        void this.load(track, true, Math.round(this.state.position));
+        return;
+      }
+
       this.set({
         playing: false,
         buffering: false,
-        error: `Could not play "${track.title}" - ${message}`,
+        error: `Could not play "${track.title}" - ${detail}`,
       });
     }
   }

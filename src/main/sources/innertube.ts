@@ -1,4 +1,5 @@
 import type { StreamResult, Track } from "../../shared/types";
+import { looksLikeManifest } from "../stream-proxy";
 
 /**
  * The fast path.
@@ -116,6 +117,19 @@ async function client(): Promise<InnertubeClient | null> {
 
 /** Drop the singleton so the next call rebuilds the session. */
 export function reset(): void {
+  clientPromise = null;
+}
+
+/**
+ * Park the client from outside.
+ *
+ * The breaker counts failures this module sees. A URL that resolves and then
+ * dies on the wire is a failure it cannot see, so the preflight in the
+ * registry reports it here - which is what stops the next resolve from asking
+ * the same client for another dead manifest.
+ */
+export function trip(reason: string): void {
+  noteFailure(reason);
   clientPromise = null;
 }
 
@@ -316,7 +330,10 @@ export async function resolve(videoId: string): Promise<StreamResult> {
       }
 
       noteSuccess();
-      return { url, expiresAt: expiryFrom(url, RESOLVE_TTL) };
+      // The IOS client answers with an HLS variant for most videos now. The
+      // renderer has to know: an `<audio>` element handed an m3u8 fails in the
+      // demuxer with code 4, which reads as "no supported source was found".
+      return { url, expiresAt: expiryFrom(url, RESOLVE_TTL), hls: looksLikeManifest(url) };
     } catch (error) {
       lastError = String(error).slice(0, 160);
     }
