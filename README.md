@@ -4,7 +4,7 @@ A BitChord-shaped music player for the desktop. YouTube Music, SoundCloud, a
 folder on your own disk and your Spotify library, in one queue, built in
 Liquid Glass.
 
-![status](https://img.shields.io/badge/version-0.6.0-7c5cff)
+![status](https://img.shields.io/badge/version-0.7.0-7c5cff)
 ![license](https://img.shields.io/badge/license-MIT-4ad9ff)
 
 ![Mirage Desktop](screenshots/home.png)
